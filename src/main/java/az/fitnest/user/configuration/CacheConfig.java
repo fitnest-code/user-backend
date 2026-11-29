@@ -28,11 +28,12 @@ public class CacheConfig {
                 new org.springframework.cache.caffeine.CaffeineCache("dashboard-growth",
                         Caffeine.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).maximumSize(100).build()),
                 // Evicted on subscription-events / subscription-freeze-events (see listeners).
-                // TTL is a safety net if a Kafka message is missed — not the primary freshness path.
+                // Short TTL is a safety net if a Kafka message is missed (was 10m — left Bitmiş
+                // showing Aktiv rows after order-backend deploy until cache expired).
                 new org.springframework.cache.caffeine.CaffeineCache("admin-users",
-                        Caffeine.newBuilder().expireAfterWrite(10, TimeUnit.MINUTES).maximumSize(200).build()),
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user-statistics",
-                        Caffeine.newBuilder().expireAfterWrite(10, TimeUnit.MINUTES).maximumSize(10).build()),
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(10).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("identity_users",
                         Caffeine.newBuilder().expireAfterWrite(15, TimeUnit.MINUTES).maximumSize(5000).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user_summaries",

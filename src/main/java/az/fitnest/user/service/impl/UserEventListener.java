@@ -48,7 +48,14 @@ public class UserEventListener {
         evictCache("identity_users", userId);
         evictCache("user_summaries", userId);
         evictCache("user_me", userId);
+        // Hard delete / profile update changes total user counts on Müştərilər cards.
         Optional.ofNullable(cacheManager.getCache("admin-users"))
+                .ifPresent(org.springframework.cache.Cache::clear);
+        Optional.ofNullable(cacheManager.getCache("user-statistics"))
+                .ifPresent(org.springframework.cache.Cache::clear);
+        Optional.ofNullable(cacheManager.getCache("dashboard-v2-summary"))
+                .ifPresent(org.springframework.cache.Cache::clear);
+        Optional.ofNullable(cacheManager.getCache("dashboard-v2-customers"))
                 .ifPresent(org.springframework.cache.Cache::clear);
     }
 
