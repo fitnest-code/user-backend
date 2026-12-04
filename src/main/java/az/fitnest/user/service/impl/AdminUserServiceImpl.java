@@ -108,6 +108,15 @@ public class AdminUserServiceImpl implements AdminUserService {
             log.warn("Failed to fetch coin wallet for user detail {}: {}", userId, e.getMessage());
         }
 
+        String paymentMethod = null;
+        try {
+            var activeSubscription = orderGrpcClient.getActiveSubscription(userId);
+            var detectedMethods = paymentCoinGrpcClient.getLatestPaymentMethods(java.util.List.of(userId));
+            paymentMethod = resolvePaymentMethod(activeSubscription, detectedMethods.get(userId));
+        } catch (Exception e) {
+            log.warn("Failed to resolve payment method for user detail {}: {}", userId, e.getMessage());
+        }
+
         return az.fitnest.user.dto.response.AdminUserDetailResponse.builder()
                 .userId(userId)
                 .fullName(fullName.trim())
@@ -123,6 +132,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                 .role(role)
                 .coinBalance(coinBalance)
                 .coinAznEquivalent(coinAznEquivalent)
+                .paymentMethod(paymentMethod)
                 .build();
     }
 
@@ -333,6 +343,14 @@ public class AdminUserServiceImpl implements AdminUserService {
             orderFuture = java.util.concurrent.CompletableFuture.completedFuture(java.util.Collections.emptyMap());
         }
 
+        java.util.concurrent.CompletableFuture<java.util.Map<Long, String>> paymentMethodFuture;
+        if (fetchSubscriptions) {
+            paymentMethodFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> paymentCoinGrpcClient.getLatestPaymentMethods(userIds), grpcExecutor);
+        } else {
+            paymentMethodFuture = java.util.concurrent.CompletableFuture.completedFuture(java.util.Collections.emptyMap());
+        }
+
         java.util.concurrent.CompletableFuture<java.util.List<az.fitnest.catalog.grpc.GymAdminDetail>> catalogFuture;
         if (fetchGymAdmins) {
             catalogFuture = identityFuture.thenApplyAsync(identityMap -> {
@@ -362,9 +380,10 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         // Wait for all to finish
-        java.util.concurrent.CompletableFuture.allOf(identityFuture, orderFuture, catalogFuture).join();
+        java.util.concurrent.CompletableFuture.allOf(identityFuture, orderFuture, paymentMethodFuture, catalogFuture).join();
         java.util.Map<Long, az.fitnest.user.grpc.UserResponse> identityUsersMap = identityFuture.join();
         java.util.Map<Long, az.fitnest.order.grpc.ActiveSubscriptionResponse> subscriptionMap = orderFuture.join();
+        java.util.Map<Long, String> detectedPaymentMethods = paymentMethodFuture.join();
         java.util.List<az.fitnest.catalog.grpc.GymAdminDetail> gymAdminsList = catalogFuture.join();
 
         return profiles.stream()
@@ -430,10 +449,45 @@ public class AdminUserServiceImpl implements AdminUserService {
                             userStatus,
                             subscriptionStatus,
                             role,
-                            gymName
+                            gymName,
+                            resolvePaymentMethod(sub, detectedPaymentMethods.get(profile.getUserId()))
                     );
                 })
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Admin-facing payment method. A manual assign-time value wins; otherwise the purchase
+     * rail is mapped, and card purchases fall back to the latest SUCCESS payment.
+     */
+    private String resolvePaymentMethod(
+            az.fitnest.order.grpc.ActiveSubscriptionResponse subscription,
+            String detectedPaymentMethod) {
+        if (subscription == null || subscription.getPackageId() <= 0) {
+            return null;
+        }
+        String manual = normalizePaymentMethod(subscription.getPaymentMethod());
+        if (manual != null) {
+            return manual;
+        }
+        String provider = normalizePaymentMethod(subscription.getPaymentProvider());
+        if ("ABB_BNPL".equals(provider)) {
+            return "ABB_BNPL";
+        }
+        if ("KAPITAL_BOL_ODE".equals(provider) || "BIRBANK_BOL_ODE".equals(provider)) {
+            return "BIRBANK_BOL_ODE";
+        }
+        if ("DEBIT_CARD".equals(provider) || "INSTALLMENT_CARD".equals(provider)) {
+            return provider;
+        }
+        return normalizePaymentMethod(detectedPaymentMethod);
+    }
+
+    private String normalizePaymentMethod(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim().toUpperCase(java.util.Locale.ROOT);
     }
 
     @Override
