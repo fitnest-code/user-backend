@@ -456,9 +456,13 @@ public class AdminUserServiceImpl implements AdminUserService {
                 .collect(Collectors.toList());
     }
 
+    private static final java.util.Set<String> SUPPORTED_PAYMENT_METHODS = java.util.Set.of(
+            "BIRBANK_BOL_ODE", "ABB_BNPL");
+
     /**
-     * Admin-facing payment method. A manual assign-time value wins; otherwise the purchase
-     * rail is mapped, and card purchases fall back to the latest SUCCESS payment.
+     * Admin-facing payment method. Only ABB BNPL and Birbank - Böl ödə are tracked.
+     * A manual assign-time value wins; otherwise the purchase rail is mapped, and the
+     * latest SUCCESS payment is used as a last resort.
      */
     private String resolvePaymentMethod(
             az.fitnest.order.grpc.ActiveSubscriptionResponse subscription,
@@ -467,7 +471,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             return null;
         }
         String manual = normalizePaymentMethod(subscription.getPaymentMethod());
-        if (manual != null) {
+        if (manual != null && SUPPORTED_PAYMENT_METHODS.contains(manual)) {
             return manual;
         }
         String provider = normalizePaymentMethod(subscription.getPaymentProvider());
@@ -477,10 +481,8 @@ public class AdminUserServiceImpl implements AdminUserService {
         if ("KAPITAL_BOL_ODE".equals(provider) || "BIRBANK_BOL_ODE".equals(provider)) {
             return "BIRBANK_BOL_ODE";
         }
-        if ("DEBIT_CARD".equals(provider) || "INSTALLMENT_CARD".equals(provider)) {
-            return provider;
-        }
-        return normalizePaymentMethod(detectedPaymentMethod);
+        String detected = normalizePaymentMethod(detectedPaymentMethod);
+        return (detected != null && SUPPORTED_PAYMENT_METHODS.contains(detected)) ? detected : null;
     }
 
     private String normalizePaymentMethod(String value) {

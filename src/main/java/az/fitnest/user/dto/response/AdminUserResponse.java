@@ -30,6 +30,6 @@ public record AdminUserResponse(
     @Schema(description = "Zal adı", example = "FİTnest Club")
     String gymName,
 
-    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD, INSTALLMENT_CARD)", example = "DEBIT_CARD")
+    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL)", example = "ABB_BNPL")
     String paymentMethod
 ) {}

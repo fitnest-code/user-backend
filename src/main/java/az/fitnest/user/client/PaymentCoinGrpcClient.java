@@ -36,7 +36,7 @@ public class PaymentCoinGrpcClient {
 
     /**
      * Batch lookup of the latest SUCCESS payment per user, already mapped by payment-backend
-     * to BIRBANK_BOL_ODE | ABB_BNPL | DEBIT_CARD | INSTALLMENT_CARD. Failures degrade to an
+     * to BIRBANK_BOL_ODE | ABB_BNPL. Failures degrade to an
      * empty map so the customer list still renders.
      */
     public java.util.Map<Long, String> getLatestPaymentMethods(java.util.Collection<Long> userIds) {

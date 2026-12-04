@@ -30,7 +30,7 @@ message AssignSubscriptionToUserRequest {
   int64 plan_id = 2;
   int64 option_id = 3;
   bool auto_payment_enabled = 4;
-  string payment_method = 8; // manual admin selection
+  string payment_method = 8; // manual admin selection: BIRBANK_BOL_ODE | ABB_BNPL
 }
 
 message AssignSubscriptionToUserResponse {
