@@ -50,6 +50,6 @@ public record AdminUserDetailResponse(
     @Schema(description = "Coin-in AZN ekvivalenti", example = "32.00")
     BigDecimal coinAznEquivalent,
 
-    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD, INSTALLMENT_CARD)", example = "DEBIT_CARD")
+    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL)", example = "ABB_BNPL")
     String paymentMethod
 ) {}
