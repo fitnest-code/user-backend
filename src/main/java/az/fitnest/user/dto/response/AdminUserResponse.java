@@ -28,5 +28,8 @@ public record AdminUserResponse(
     String role,
 
     @Schema(description = "Zal adı", example = "FİTnest Club")
-    String gymName
+    String gymName,
+
+    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD, INSTALLMENT_CARD)", example = "DEBIT_CARD")
+    String paymentMethod
 ) {}

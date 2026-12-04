@@ -34,6 +34,34 @@ public class PaymentCoinGrpcClient {
         return CoinWalletSnapshot.from(response);
     }
 
+    /**
+     * Batch lookup of the latest SUCCESS payment per user, already mapped by payment-backend
+     * to BIRBANK_BOL_ODE | ABB_BNPL | DEBIT_CARD | INSTALLMENT_CARD. Failures degrade to an
+     * empty map so the customer list still renders.
+     */
+    public java.util.Map<Long, String> getLatestPaymentMethods(java.util.Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        try {
+            az.fitnest.payment.grpc.GetLatestSuccessfulPaymentsResponse response = paymentServiceStub
+                    .withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS)
+                    .getLatestSuccessfulPayments(az.fitnest.payment.grpc.GetLatestSuccessfulPaymentsRequest.newBuilder()
+                            .addAllUserIds(userIds)
+                            .build());
+            java.util.Map<Long, String> methods = new java.util.HashMap<>();
+            for (az.fitnest.payment.grpc.LatestSuccessfulPayment payment : response.getPaymentsList()) {
+                if (payment.getPaymentMethod() != null && !payment.getPaymentMethod().isBlank()) {
+                    methods.put(payment.getUserId(), payment.getPaymentMethod());
+                }
+            }
+            return methods;
+        } catch (Exception e) {
+            log.warn("Failed to fetch latest payment methods for {} user(s): {}", userIds.size(), e.getMessage());
+            return java.util.Collections.emptyMap();
+        }
+    }
+
     public record CoinWalletSnapshot(
             BigDecimal coinBalance,
             BigDecimal aznEquivalent,

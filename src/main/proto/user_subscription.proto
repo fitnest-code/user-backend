@@ -30,6 +30,7 @@ message AssignSubscriptionToUserRequest {
   int64 plan_id = 2;
   int64 option_id = 3;
   bool auto_payment_enabled = 4;
+  string payment_method = 8; // manual admin selection
 }
 
 message AssignSubscriptionToUserResponse {
@@ -48,6 +49,8 @@ message ActiveSubscriptionResponse {
   int32 total_limit = 4;
   int32 remaining_limit = 5;
   string expires_at = 6;
+  string payment_method = 7;       // manual admin selection, empty when unset
+  string payment_provider = 8;     // purchase rail (ABB_BNPL, KAPITAL_BOL_ODE, ...)
 }
 
 message GetUserIdsByPackageIdRequest {

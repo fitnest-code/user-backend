@@ -11,6 +11,23 @@ service PaymentService {
   rpc PayWithCard (PayWithCardRequest) returns (PayWithCardResponse);
   rpc GetUserCards (GetUserCardsRequest) returns (GetUserCardsResponse);
   rpc GetCoinWallet (GetCoinWalletRequest) returns (GetCoinWalletResponse);
+  rpc GetLatestSuccessfulPayments (GetLatestSuccessfulPaymentsRequest) returns (GetLatestSuccessfulPaymentsResponse);
+}
+
+message GetLatestSuccessfulPaymentsRequest {
+  repeated int64 user_ids = 1;
+}
+
+message LatestSuccessfulPayment {
+  int64 user_id = 1;
+  string payment_method = 2;
+  string provider = 3;
+  int32 installment_months = 4;
+  string created_at = 5;
+}
+
+message GetLatestSuccessfulPaymentsResponse {
+  repeated LatestSuccessfulPayment payments = 1;
 }
 
 message GetCoinWalletRequest {
