@@ -52,7 +52,8 @@ public class AdminDashboardV2Controller {
     public ResponseEntity<DashboardSummaryResponse> summary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
-        return ResponseEntity.ok(adminDashboardV2Service.getSummary(dateFrom, dateTo));
+        DashboardRange range = DashboardRange.of(dateFrom, dateTo);
+        return ResponseEntity.ok(adminDashboardV2Service.getSummary(range.from(), range.to()));
     }
 
     @Operation(summary = "Dashboard customers list with platform / registration / purchase columns")

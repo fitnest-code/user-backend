@@ -1,7 +1,16 @@
 package az.fitnest.user.service.dashboard;
 
 import az.fitnest.user.client.dashboard.DashboardSiblingClient;
+import az.fitnest.user.client.dashboard.DashboardSources.AppQrScans;
+import az.fitnest.user.client.dashboard.DashboardSources.HomeGymCount;
+import az.fitnest.user.client.dashboard.DashboardSources.Income;
+import az.fitnest.user.client.dashboard.DashboardSources.Obligations;
+import az.fitnest.user.client.dashboard.DashboardSources.PackageCard;
+import az.fitnest.user.client.dashboard.DashboardSources.QrScans;
+import az.fitnest.user.client.dashboard.DashboardSources.Subscriptions;
+import az.fitnest.user.client.dashboard.DashboardSources.TopGyms;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse;
+import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardAppQrBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardCustomersBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardFinanceBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardGymRow;
@@ -10,18 +19,29 @@ import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardQrBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardSubscriptionsBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardTopGymBlock;
 import az.fitnest.user.dto.response.UserStatisticsResponse;
+import az.fitnest.user.grpc.IdentityAnalyticsGrpcClient;
 import az.fitnest.user.service.AdminUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 @Service
 @RequiredArgsConstructor
@@ -29,275 +49,221 @@ import java.util.Map;
 public class AdminDashboardV2Service {
 
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
+    private static final int OBLIGATION_GYMS = 4;
 
     private final DashboardSiblingClient siblingClient;
     private final AdminUserService adminUserService;
+    private final IdentityAnalyticsGrpcClient identityAnalyticsClient;
 
-    @Cacheable(cacheNames = "dashboard-v2-summary", key = "{#dateFrom, #dateTo}", sync = true)
-    public DashboardSummaryResponse getSummary(LocalDate dateFrom, LocalDate dateTo) {
-        LocalDate[] range = resolveRange(dateFrom, dateTo);
-        LocalDate from = range[0];
-        LocalDate to = range[1];
-        List<String> blockErrors = new ArrayList<>();
-
-        Map<String, Object> incomeRaw = Map.of();
-        Map<String, Object> obligationsRaw = Map.of();
-        Map<String, Object> subscriptionsRaw = Map.of();
-        Map<String, Object> topGymsRaw = Map.of();
-        Map<String, Object> qrSparklineRaw = Map.of();
-        Map<String, Object> appQrRaw = Map.of();
-        List<Map<String, Object>> homeGymRaw = List.of();
-
-        try {
-            incomeRaw = siblingClient.fetchIncomeSummary(from, to);
-        } catch (Exception e) {
-            log.warn("dashboard income failed: {}", e.getMessage());
-            blockErrors.add("income");
-        }
-        try {
-            obligationsRaw = siblingClient.fetchGymObligations(from, to);
-        } catch (Exception e) {
-            log.warn("dashboard obligations failed: {}", e.getMessage());
-            blockErrors.add("obligations");
-        }
-        try {
-            subscriptionsRaw = siblingClient.fetchSubscriptionSummary(from, to);
-        } catch (Exception e) {
-            log.warn("dashboard subscriptions failed: {}", e.getMessage());
-            blockErrors.add("subscriptions");
-        }
-        try {
-            topGymsRaw = siblingClient.fetchTopGyms(from, to, 10);
-        } catch (Exception e) {
-            log.warn("dashboard top-gyms failed: {}", e.getMessage());
-            blockErrors.add("topGyms");
-        }
-        try {
-            qrSparklineRaw = siblingClient.fetchQrSparkline(from, to);
-        } catch (Exception e) {
-            log.warn("dashboard qr-sparkline failed: {}", e.getMessage());
-            blockErrors.add("qrScans");
-        }
-        try {
-            appQrRaw = siblingClient.fetchAppQrReport();
-        } catch (Exception e) {
-            log.warn("dashboard app-qr failed: {}", e.getMessage());
-            blockErrors.add("appQr");
-        }
-        try {
-            homeGymRaw = siblingClient.fetchHomeGymCounts();
-        } catch (Exception e) {
-            log.warn("dashboard home-gym-counts failed: {}", e.getMessage());
-            blockErrors.add("homeGym");
-        }
-
-        DashboardFinanceBlock finance = buildFinance(incomeRaw, obligationsRaw);
-        DashboardCustomersBlock customers = buildCustomers(blockErrors);
-        DashboardSubscriptionsBlock subscriptions = mapSubscriptions(subscriptionsRaw);
-        List<DashboardPackageCardBlock> packageCards = mapPackageCards(subscriptionsRaw);
-        DashboardQrBlock qr = buildQr(qrSparklineRaw, appQrRaw);
-        List<DashboardTopGymBlock> topGyms = mapTopGyms(topGymsRaw, homeGymRaw);
-
+    /** Both days inclusive. A summary with a failed block is not cached, so the next load retries it. */
+    @Cacheable(cacheNames = "dashboard-v2-summary", key = "{#from, #to}", unless = "!#result.blockErrors().isEmpty()")
+    public DashboardSummaryResponse getSummary(LocalDate from, LocalDate to) {
+        Sources sources = load(from, to);
+        Map<Long, Long> homeGyms = sources.homeGyms.stream()
+                .collect(Collectors.toMap(HomeGymCount::gymId, HomeGymCount::count));
         return new DashboardSummaryResponse(
-                finance,
-                customers,
-                subscriptions,
-                packageCards,
-                qr,
-                topGyms,
-                List.copyOf(blockErrors),
+                finance(sources.income, sources.obligations, homeGyms),
+                customers(sources, from, to),
+                subscriptions(sources.subscriptions),
+                packageCards(sources.subscriptions, sources.income),
+                qr(sources.qr),
+                topGyms(sources.topGyms, sources.subscriptions, homeGyms),
+                List.copyOf(sources.failed),
                 from.toString(),
-                to.toString()
-        );
+                to.toString());
     }
 
-    private DashboardFinanceBlock buildFinance(Map<String, Object> income, Map<String, Object> obligations) {
-        double totalIncome = asDouble(income.get("totalIncome"));
-        Double incomeDelta = asDoubleObj(income.get("incomeDeltaPct"));
-        boolean incomePositive = asBoolean(income.get("incomePositiveTrend"));
-        double refund = asDouble(income.get("refundAmount"));
-        double bnpl = asDouble(income.get("pendingBnplAmount"));
+    /** What the other services answered; a failed one is null (or empty) and named in {@code failed}. */
+    private record Sources(Income income, Obligations obligations, Subscriptions subscriptions, TopGyms topGyms,
+                           QrScans qr, List<HomeGymCount> homeGyms, UserStatisticsResponse customers,
+                           RegistrationHistory registrations, Queue<String> failed) {}
 
-        double totalObligation = asDouble(obligations.get("totalObligation"));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> gyms = (List<Map<String, Object>>) obligations.getOrDefault("gyms", List.of());
-        List<DashboardGymRow> rows = gyms.stream()
-                .map(g -> new DashboardGymRow(
-                        asLong(g.get("gymId")),
-                        asString(g.get("gymName")),
-                        asLong(g.get("qrCount")),
-                        asDouble(g.get("amount"))))
+    /** The calls do not depend on each other, so the page waits for the slowest one, not for their sum. */
+    private Sources load(LocalDate from, LocalDate to) {
+        Queue<String> failed = new ConcurrentLinkedQueue<>();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Loader loader = new Loader(executor, RequestContextHolder.getRequestAttributes(), failed);
+            var income = loader.start("income", () -> siblingClient.fetchIncomeSummary(from, to));
+            var obligations = loader.start("obligations", () -> siblingClient.fetchGymObligations(from, to));
+            var subscriptions = loader.start("subscriptions", () -> siblingClient.fetchSubscriptionSummary(from, to));
+            var topGyms = loader.start("topGyms", () -> siblingClient.fetchTopGyms(from, to));
+            var qr = loader.start("qrScans", () -> siblingClient.fetchQrScans(from, to));
+            var homeGyms = loader.start("homeGym", siblingClient::fetchHomeGymCounts);
+            var customers = loader.start("customers", adminUserService::getUserStatistics);
+            var registrations = loader.start("registrations", () -> RegistrationHistory.of(
+                    identityAnalyticsClient.getDailyCustomerGrowth(previousFrom(from, to), LocalDate.now(BAKU))));
+            return new Sources(income.join(), obligations.join(), subscriptions.join(), topGyms.join(), qr.join(),
+                    homeGyms.thenApply(counts -> counts == null ? List.<HomeGymCount>of() : counts).join(),
+                    customers.join(), registrations.join(), failed);
+        }
+    }
+
+    private record Loader(ExecutorService executor, RequestAttributes request, Queue<String> failed) {
+
+        <T> CompletableFuture<T> start(String block, Supplier<T> call) {
+            return CompletableFuture.supplyAsync(() -> {
+                // The sibling client forwards the caller's identity headers from the current request.
+                RequestContextHolder.setRequestAttributes(request);
+                try {
+                    return call.get();
+                } catch (Exception e) {
+                    log.warn("dashboard {} failed: {}", block, e.getMessage());
+                    failed.add(block);
+                    return null;
+                } finally {
+                    RequestContextHolder.resetRequestAttributes();
+                }
+            }, executor);
+        }
+    }
+
+    private static DashboardFinanceBlock finance(Income income, Obligations obligations, Map<Long, Long> homeGyms) {
+        double in = income == null ? 0 : income.totalIncome();
+        double out = obligations == null ? 0 : obligations.totalObligation();
+        boolean both = income != null && obligations != null;
+        double net = in - out;
+        double previousNet = both ? income.previousIncome() - obligations.previousObligation() : 0;
+        List<DashboardGymRow> gyms = obligations == null ? List.of() : obligations.gyms().stream()
+                .limit(OBLIGATION_GYMS)
+                .map(g -> new DashboardGymRow(g.gymId(), g.gymName(), g.qrCount(),
+                        homeGyms.getOrDefault(g.gymId(), 0L), g.amount()))
                 .toList();
-
-        List<Double> incomeSpark = asDoubleList(income.get("sparkline"));
-        List<Double> obligationSpark = asDoubleList(obligations.get("sparkline"));
-        List<Double> netSpark = zipNet(incomeSpark, obligationSpark);
-
-        double net = totalIncome - totalObligation;
-        double margin = totalIncome > 0 ? (net * 100.0) / totalIncome : 0.0;
-        // Obligation / net period deltas are not yet tracked separately — reuse income trend for net.
         return new DashboardFinanceBlock(
-                totalIncome,
-                incomeDelta,
-                incomePositive,
-                totalObligation,
-                incomeDelta,
-                incomePositive,
+                in,
+                income == null ? null : income.incomeDeltaPct(),
+                out,
+                obligations == null ? null : obligations.obligationDeltaPct(),
                 net,
-                incomeDelta,
-                incomePositive,
-                Math.round(margin * 10.0) / 10.0,
-                refund,
-                bnpl,
-                rows,
-                incomeSpark,
-                obligationSpark,
-                netSpark
-        );
+                changePct(net, previousNet),
+                in > 0 ? round1(net / in * 100) : 0,
+                income == null ? 0 : income.refundAmount(),
+                income == null ? 0 : income.pendingBnplAmount(),
+                gyms,
+                income == null ? List.of() : income.sparkline(),
+                obligations == null ? List.of() : obligations.sparkline(),
+                both ? difference(income.sparkline(), obligations.sparkline()) : List.of());
     }
 
-    private DashboardCustomersBlock buildCustomers(List<String> blockErrors) {
-        try {
-            UserStatisticsResponse stats = adminUserService.getUserStatistics();
-            long total = stats.totalUsers();
-            long active = stats.activeOrFrozenSubscriptions();
-            long last7 = stats.usersWithLast7Days();
-            double conversion = total > 0 ? (active * 100.0) / total : 0.0;
+    private static DashboardCustomersBlock customers(Sources sources, LocalDate from, LocalDate to) {
+        RegistrationHistory history = sources.registrations == null
+                ? new RegistrationHistory(Map.of()) : sources.registrations;
+        long registered = history.count(from, to);
+        Double newDelta = changePct(registered, history.count(previousFrom(from, to), from.minusDays(1)));
+        List<Double> newByDay = history.between(from, to);
+        UserStatisticsResponse stats = sources.customers;
+        if (stats == null) {
+            return new DashboardCustomersBlock(0, null, List.of(), 0, null, registered, newDelta, newByDay, 0, null);
+        }
+
+        long total = stats.totalUsers();
+        long active = stats.activeOrFrozenSubscriptions();
+        Long activeBefore = activeBefore(active, sources.subscriptions);
+        Double activeDelta = activeBefore == null ? null : changePct(active, activeBefore);
+        double conversion = percent(active, total);
+        if (sources.registrations == null) {
             return new DashboardCustomersBlock(
-                    total, null,
-                    active, null,
-                    last7, null,
-                    Math.round(conversion * 10.0) / 10.0, null
-            );
-        } catch (Exception e) {
-            log.warn("dashboard customers stats failed: {}", e.getMessage());
-            blockErrors.add("customers");
-            return new DashboardCustomersBlock(0, null, 0, null, 0, null, 0, null);
+                    total, null, List.of(), active, activeDelta, 0, null, List.of(), round1(conversion), null);
         }
-    }
-
-    private static DashboardSubscriptionsBlock mapSubscriptions(Map<String, Object> raw) {
-        return new DashboardSubscriptionsBlock(
-                asLong(raw.get("last7DaysCount")),
-                asLong(raw.get("activeCount")),
-                asLong(raw.get("frozenCount")),
-                asLong(raw.get("endedInPeriod")),
-                asLong(raw.get("renewedInPeriod")),
-                asDoubleObj(raw.get("activeDeltaPct")),
-                asBoolean(raw.get("activePositiveTrend")),
-                asDoubleList(raw.get("sparkline"))
-        );
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<DashboardPackageCardBlock> mapPackageCards(Map<String, Object> raw) {
-        List<Map<String, Object>> cards = (List<Map<String, Object>>) raw.getOrDefault("packageCards", List.of());
-        return cards.stream()
-                .map(c -> new DashboardPackageCardBlock(
-                        asLong(c.get("packageId")),
-                        asString(c.get("packageName")),
-                        asLong(c.get("activeCount")),
-                        asLong(c.get("frozenCount")),
-                        asLong(c.get("last7DaysCount")),
-                        asLong(c.get("endingIn30DaysCount")),
-                        asDouble(c.get("sharePct")),
-                        null
-                ))
-                .toList();
-    }
-
-    private static DashboardQrBlock buildQr(Map<String, Object> entrance, Map<String, Object> appQr) {
-        long total = asLong(entrance.get("totalScans"));
-        if (total == 0L && entrance.containsKey("count")) {
-            // Fallback if an older qr-scans shape is still used somewhere.
-            total = asLong(entrance.get("count"));
-        }
-        Double totalDelta = asDoubleObj(entrance.get("percentageChange"));
-        long light = asLong(appQr.get("lightCount"));
-        long dark = asLong(appQr.get("darkCount"));
-        return new DashboardQrBlock(
-                total, totalDelta, light, null, dark, null, asDoubleList(entrance.get("sparkline")));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<DashboardTopGymBlock> mapTopGyms(
-            Map<String, Object> raw, List<Map<String, Object>> homeGymRaw) {
-        Map<Long, Long> homeCounts = new HashMap<>();
-        for (Map<String, Object> row : homeGymRaw) {
-            homeCounts.put(asLong(row.get("gymId")), asLong(row.get("count")));
-        }
-        List<Map<String, Object>> gyms = (List<Map<String, Object>>) raw.getOrDefault("gyms", List.of());
-        return gyms.stream()
-                .map(g -> {
-                    long gymId = asLong(g.get("gymId"));
-                    return new DashboardTopGymBlock(
-                            gymId,
-                            asString(g.get("gymName")),
-                            asString(g.get("category")),
-                            asString(g.get("packages")),
-                            asLong(g.get("qrCount")),
-                            asLong(g.get("uniqueCustomers")),
-                            homeCounts.getOrDefault(gymId, 0L),
-                            asDouble(g.get("amount")),
-                            asDoubleObj(g.get("trendPct"))
-                    );
-                })
-                .toList();
-    }
-
-    private static List<Double> zipNet(List<Double> income, List<Double> obligation) {
-        int n = Math.max(income.size(), obligation.size());
-        if (n == 0) {
-            return List.of();
-        }
-        List<Double> net = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-            double inc = i < income.size() ? income.get(i) : 0.0;
-            double obl = i < obligation.size() ? obligation.get(i) : 0.0;
-            net.add(inc - obl);
-        }
-        return net;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<Double> asDoubleList(Object v) {
-        if (!(v instanceof List<?> list) || list.isEmpty()) {
-            return List.of();
-        }
-        List<Double> out = new ArrayList<>(list.size());
-        for (Object item : list) {
-            out.add(item instanceof Number n ? n.doubleValue() : 0.0);
-        }
-        return out;
-    }
-
-    private static LocalDate[] resolveRange(LocalDate dateFrom, LocalDate dateTo) {
+        // The total is today's, so registrations after the period are taken off as well.
         LocalDate today = LocalDate.now(BAKU);
-        LocalDate to = dateTo != null ? dateTo : today;
-        LocalDate from = dateFrom != null ? dateFrom : to.minusDays(29);
-        if (from.isAfter(to)) {
-            return new LocalDate[]{to, from};
+        long totalAtEnd = to.isBefore(today) ? total - history.count(to.plusDays(1), today) : total;
+        long totalBefore = totalAtEnd - registered;
+        return new DashboardCustomersBlock(
+                total,
+                changePct(totalAtEnd, totalBefore),
+                history.totals(from, to, totalAtEnd),
+                active,
+                activeDelta,
+                registered,
+                newDelta,
+                newByDay,
+                round1(conversion),
+                activeBefore == null || totalBefore <= 0
+                        ? null : round1(conversion - percent(activeBefore, totalBefore)));
+    }
+
+    /** Active customers before the period, or null while that day is not recorded. */
+    private static Long activeBefore(long active, Subscriptions subscriptions) {
+        return subscriptions == null || subscriptions.activeDelta() == null
+                ? null : active - subscriptions.activeDelta() - subscriptions.frozenDelta();
+    }
+
+    private static DashboardSubscriptionsBlock subscriptions(Subscriptions s) {
+        if (s == null) {
+            return null;
         }
-        return new LocalDate[]{from, to};
+        return new DashboardSubscriptionsBlock(
+                Math.round(s.sparkline().stream().mapToDouble(Double::doubleValue).sum()),
+                s.activeDeltaPct(), s.sparkline(), s.last7DaysCount(),
+                s.activeCount(), s.activeDelta(), s.activeSparkline(),
+                s.frozenCount(), s.frozenDelta(), s.frozenSparkline(),
+                s.endedInPeriod(), s.endedDelta(), s.endedSparkline(),
+                s.renewedInPeriod(), s.renewedDelta(), s.renewedSparkline());
     }
 
-    private static double asDouble(Object v) {
-        return v instanceof Number n ? n.doubleValue() : 0.0;
+    private static List<DashboardPackageCardBlock> packageCards(Subscriptions subscriptions, Income income) {
+        if (subscriptions == null) {
+            return List.of();
+        }
+        return subscriptions.packageCards().stream()
+                .map(c -> new DashboardPackageCardBlock(
+                        c.packageId(), c.packageName(), c.activeCount(), c.activeDelta(), c.frozenCount(),
+                        c.last7DaysCount(), c.endingIn30DaysCount(), c.sharePct(), c.durations(),
+                        income == null ? null : income.incomeByPackage().getOrDefault(c.packageId(), 0.0)))
+                .toList();
     }
 
-    private static Double asDoubleObj(Object v) {
-        return v instanceof Number n ? n.doubleValue() : null;
+    private static DashboardQrBlock qr(QrScans qr) {
+        return qr == null ? null : new DashboardQrBlock(
+                qr.totalScans(), qr.percentageChange(), qr.sparkline(), appQr(qr.light()), appQr(qr.dark()));
     }
 
-    private static long asLong(Object v) {
-        return v instanceof Number n ? n.longValue() : 0L;
+    private static DashboardAppQrBlock appQr(AppQrScans scans) {
+        return new DashboardAppQrBlock(scans.total(), scans.inPeriod(), scans.deltaPct(), scans.sparkline());
     }
 
-    private static boolean asBoolean(Object v) {
-        return v instanceof Boolean b && b;
+    private static List<DashboardTopGymBlock> topGyms(
+            TopGyms topGyms, Subscriptions subscriptions, Map<Long, Long> homeGyms) {
+        if (topGyms == null) {
+            return List.of();
+        }
+        List<PackageCard> plans = subscriptions == null ? List.of() : subscriptions.packageCards();
+        return topGyms.gyms().stream()
+                .map(g -> new DashboardTopGymBlock(
+                        g.gymId(), g.gymName(), g.category(), planLabel(g.packageIds(), plans), g.qrCount(),
+                        g.uniqueCustomers(), homeGyms.getOrDefault(g.gymId(), 0L), g.amount(), g.trendPct()))
+                .toList();
     }
 
-    private static String asString(Object v) {
-        return v == null ? null : String.valueOf(v);
+    /** "Silver+" for a plan and every higher one, otherwise the names. */
+    static String planLabel(Set<Long> packageIds, List<PackageCard> plansInTierOrder) {
+        List<PackageCard> open = plansInTierOrder.stream().filter(p -> packageIds.contains(p.packageId())).toList();
+        int skipped = plansInTierOrder.size() - open.size();
+        if (open.size() > 1 && open.equals(plansInTierOrder.subList(skipped, plansInTierOrder.size()))) {
+            return open.getFirst().packageName() + "+";
+        }
+        return open.stream().map(PackageCard::packageName).collect(Collectors.joining(", "));
+    }
+
+    private static List<Double> difference(List<Double> a, List<Double> b) {
+        return IntStream.range(0, Math.min(a.size(), b.size())).mapToObj(i -> a.get(i) - b.get(i)).toList();
+    }
+
+    /** First day of the equally long period just before this one. */
+    private static LocalDate previousFrom(LocalDate from, LocalDate to) {
+        return from.minusDays(ChronoUnit.DAYS.between(from, to) + 1);
+    }
+
+    /** Null when there is nothing to compare with; a percentage of zero or of a loss says nothing. */
+    private static Double changePct(double current, double previous) {
+        return previous > 0 ? (current - previous) / previous * 100 : null;
+    }
+
+    private static double percent(long part, long whole) {
+        return whole > 0 ? part * 100.0 / whole : 0;
+    }
+
+    private static double round1(double value) {
+        return Math.round(value * 10) / 10.0;
     }
 }

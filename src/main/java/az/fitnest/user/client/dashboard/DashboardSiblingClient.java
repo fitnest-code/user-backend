@@ -1,5 +1,11 @@
 package az.fitnest.user.client.dashboard;
 
+import az.fitnest.user.client.dashboard.DashboardSources.HomeGymCount;
+import az.fitnest.user.client.dashboard.DashboardSources.Income;
+import az.fitnest.user.client.dashboard.DashboardSources.Obligations;
+import az.fitnest.user.client.dashboard.DashboardSources.QrScans;
+import az.fitnest.user.client.dashboard.DashboardSources.Subscriptions;
+import az.fitnest.user.client.dashboard.DashboardSources.TopGyms;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -10,9 +16,9 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+
 /**
  * HTTP client to sibling dashboard controllers. Forwards gateway identity headers
  * so {@code @PreAuthorize} on those services still sees the admin caller.
@@ -20,6 +26,8 @@ import java.util.Map;
 @Component
 @Slf4j
 public class DashboardSiblingClient {
+
+    private static final String RANGE = "dateFrom={from}&dateTo={to}";
 
     private final RestClient paymentDashboardRestClient;
     private final RestClient catalogDashboardRestClient;
@@ -34,74 +42,33 @@ public class DashboardSiblingClient {
         this.orderDashboardRestClient = orderDashboardRestClient;
     }
 
-    public Map<String, Object> fetchIncomeSummary(LocalDate dateFrom, LocalDate dateTo) {
-        return get(paymentDashboardRestClient, "/api/v1/admin/dashboard/income-summary", dateFrom, dateTo, null);
+    public Income fetchIncomeSummary(LocalDate dateFrom, LocalDate dateTo) {
+        return get(paymentDashboardRestClient, "income-summary?" + RANGE, dateFrom, dateTo, Income.class);
     }
 
-    public Map<String, Object> fetchGymObligations(LocalDate dateFrom, LocalDate dateTo) {
-        return get(catalogDashboardRestClient, "/api/v1/admin/dashboard/gym-obligations", dateFrom, dateTo, null);
+    public Obligations fetchGymObligations(LocalDate dateFrom, LocalDate dateTo) {
+        return get(catalogDashboardRestClient, "gym-obligations?" + RANGE, dateFrom, dateTo, Obligations.class);
     }
 
-    public Map<String, Object> fetchTopGyms(LocalDate dateFrom, LocalDate dateTo, int limit) {
-        return get(catalogDashboardRestClient, "/api/v1/admin/dashboard/top-gyms", dateFrom, dateTo, limit);
+    public TopGyms fetchTopGyms(LocalDate dateFrom, LocalDate dateTo) {
+        return get(catalogDashboardRestClient, "top-gyms?limit=50&" + RANGE, dateFrom, dateTo, TopGyms.class);
     }
 
-    public Map<String, Object> fetchSubscriptionSummary(LocalDate dateFrom, LocalDate dateTo) {
-        return get(orderDashboardRestClient, "/api/v1/admin/dashboard/subscriptions/summary", dateFrom, dateTo, null);
+    /** Gym entries per day, and the scans of the app download QR. */
+    public QrScans fetchQrScans(LocalDate dateFrom, LocalDate dateTo) {
+        return get(catalogDashboardRestClient, "qr-sparkline?" + RANGE, dateFrom, dateTo, QrScans.class);
     }
 
-    public Map<String, Object> fetchAppQrReport() {
-        try {
-            Map<String, Object> body = catalogDashboardRestClient.get()
-                    .uri("/api/v1/admin/reports/app-qr-scans")
-                    .headers(this::copyIdentityHeaders)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            return body != null ? body : Collections.emptyMap();
-        } catch (Exception e) {
-            throw new SiblingCallException("/api/v1/admin/reports/app-qr-scans", e);
-        }
+    public Subscriptions fetchSubscriptionSummary(LocalDate dateFrom, LocalDate dateTo) {
+        return get(orderDashboardRestClient, "subscriptions/summary?" + RANGE, dateFrom, dateTo, Subscriptions.class);
     }
 
-    public Map<String, Object> fetchQrScans(LocalDate dateFrom, LocalDate dateTo) {
-        try {
-            Map<String, Object> body = catalogDashboardRestClient.get()
-                    .uri(uriBuilder -> {
-                        var b = uriBuilder.path("/api/v1/admin/reports/qr-scans");
-                        if (dateFrom != null) {
-                            b = b.queryParam("startDate", dateFrom.atStartOfDay().toString());
-                        }
-                        if (dateTo != null) {
-                            b = b.queryParam("endDate", dateTo.atTime(23, 59, 59).toString());
-                        }
-                        return b.build();
-                    })
-                    .headers(this::copyIdentityHeaders)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            return body != null ? body : Collections.emptyMap();
-        } catch (Exception e) {
-            throw new SiblingCallException("/api/v1/admin/reports/qr-scans", e);
-        }
-    }
-
-    /** Daily QR entrance sparkline (replaces qr-scans totals for dashboard V2 cards). */
-    public Map<String, Object> fetchQrSparkline(LocalDate dateFrom, LocalDate dateTo) {
-        return get(catalogDashboardRestClient, "/api/v1/admin/dashboard/qr-sparkline", dateFrom, dateTo, null);
-    }
-
-    public List<Map<String, Object>> fetchHomeGymCounts() {
-        try {
-            List<Map<String, Object>> body = orderDashboardRestClient.get()
-                    .uri("/api/v1/admin/dashboard/home-gym-counts")
-                    .headers(this::copyIdentityHeaders)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            return body != null ? body : List.of();
-        } catch (Exception e) {
-            log.warn("Dashboard home-gym-counts call failed: {}", e.getMessage());
-            return List.of();
-        }
+    public List<HomeGymCount> fetchHomeGymCounts() {
+        return orderDashboardRestClient.get()
+                .uri("/api/v1/admin/dashboard/home-gym-counts")
+                .headers(this::copyIdentityHeaders)
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {});
     }
 
     public List<Map<String, Object>> fetchPurchaseDates(List<Long> userIds) {
@@ -127,34 +94,12 @@ public class DashboardSiblingClient {
         }
     }
 
-    private Map<String, Object> get(
-            RestClient client,
-            String path,
-            LocalDate dateFrom,
-            LocalDate dateTo,
-            Integer limit) {
-        try {
-            Map<String, Object> body = client.get()
-                    .uri(uriBuilder -> {
-                        var b = uriBuilder.path(path);
-                        if (dateFrom != null) {
-                            b = b.queryParam("dateFrom", dateFrom.toString());
-                        }
-                        if (dateTo != null) {
-                            b = b.queryParam("dateTo", dateTo.toString());
-                        }
-                        if (limit != null) {
-                            b = b.queryParam("limit", limit);
-                        }
-                        return b.build();
-                    })
-                    .headers(this::copyIdentityHeaders)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            return body != null ? body : Collections.emptyMap();
-        } catch (Exception e) {
-            throw new SiblingCallException(path, e);
-        }
+    private <T> T get(RestClient client, String resource, LocalDate dateFrom, LocalDate dateTo, Class<T> type) {
+        return client.get()
+                .uri("/api/v1/admin/dashboard/" + resource, dateFrom, dateTo)
+                .headers(this::copyIdentityHeaders)
+                .retrieve()
+                .body(type);
     }
 
     private void copyIdentityHeaders(org.springframework.http.HttpHeaders headers) {
@@ -175,12 +120,6 @@ public class DashboardSiblingClient {
         String value = request.getHeader(name);
         if (value != null && !value.isBlank()) {
             headers.set(name, value);
-        }
-    }
-
-    public static class SiblingCallException extends RuntimeException {
-        public SiblingCallException(String path, Throwable cause) {
-            super("Failed calling " + path + ": " + cause.getMessage(), cause);
         }
     }
 }
