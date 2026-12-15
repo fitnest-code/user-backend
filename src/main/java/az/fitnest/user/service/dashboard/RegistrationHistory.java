@@ -23,8 +23,12 @@ record RegistrationHistory(Map<LocalDate, Long> byDay) {
         return from.datesUntil(to.plusDays(1)).map(day -> (double) byDay.getOrDefault(day, 0L)).toList();
     }
 
+    /** Sums the recorded days, so the cost does not depend on how far apart the dates are. */
     long count(LocalDate from, LocalDate to) {
-        return from.datesUntil(to.plusDays(1)).mapToLong(day -> byDay.getOrDefault(day, 0L)).sum();
+        return byDay.entrySet().stream()
+                .filter(entry -> !entry.getKey().isBefore(from) && !entry.getKey().isAfter(to))
+                .mapToLong(Map.Entry::getValue)
+                .sum();
     }
 
     /** Customers at the end of each day, counted back from the total at the end of the last one. */
