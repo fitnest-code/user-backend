@@ -19,7 +19,11 @@ message ActiveUsersKpiResponse {
 }
 
 message GetCustomerGrowthRequest {
-  string period = 1; // "MONTHLY" | "WEEKLY"
+  string period = 1; // "MONTHLY" | "WEEKLY"; ignored when a range is given
+  // Optional ISO days (Asia/Baku), both inclusive: one point per day with registrations,
+  // labelled with its ISO date.
+  string date_from = 2;
+  string date_to   = 3;
 }
 
 message GrowthPoint {
