@@ -31,6 +31,7 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -41,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -156,6 +158,13 @@ class AdminDashboardV2ServiceTest {
 
         assertEquals(List.of("registrations"), res.blockErrors());
         assertEquals(200, res.customers().totalCustomers());
+    }
+
+    @Test
+    void aPeriodInTheDistantPastIsAnsweredAtOnce() {
+        LocalDate day = LocalDate.of(-999_999, 1, 1);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> service.getSummary(day, day));
     }
 
     @Test
