@@ -1,11 +1,20 @@
 package az.fitnest.user.controller;
 
 import az.fitnest.user.dto.dashboard.DashboardCustomerPage;
+import az.fitnest.user.dto.dashboard.DashboardNewRegistrations;
+import az.fitnest.user.dto.dashboard.DashboardPage;
+import az.fitnest.user.dto.dashboard.DashboardPaymentRow;
+import az.fitnest.user.dto.dashboard.DashboardRefundRow;
+import az.fitnest.user.dto.dashboard.DashboardSubscriptionRow;
 import az.fitnest.user.dto.dashboard.DashboardSavedViewRequest;
 import az.fitnest.user.dto.dashboard.DashboardSavedViewResponse;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse;
 import az.fitnest.user.service.dashboard.AdminDashboardV2Service;
+import az.fitnest.user.exception.BadRequestException;
 import az.fitnest.user.service.dashboard.DashboardCustomerService;
+import az.fitnest.user.service.dashboard.DashboardListService;
+import az.fitnest.user.service.dashboard.DashboardListService.PaymentFilter;
+import az.fitnest.user.service.dashboard.DashboardListService.RefundFilter;
 import az.fitnest.user.service.dashboard.DashboardSavedViewService;
 import az.fitnest.user.util.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +23,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -45,6 +55,7 @@ public class AdminDashboardV2Controller {
 
     private final AdminDashboardV2Service adminDashboardV2Service;
     private final DashboardCustomerService dashboardCustomerService;
+    private final DashboardListService dashboardListService;
     private final DashboardSavedViewService dashboardSavedViewService;
 
     @Operation(summary = "Aggregated dashboard summary (income, obligations, subscriptions, top gyms)")
@@ -54,6 +65,122 @@ public class AdminDashboardV2Controller {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
         DashboardRange range = DashboardRange.of(dateFrom, dateTo);
         return ResponseEntity.ok(adminDashboardV2Service.getSummary(range.from(), range.to()));
+    }
+
+    @Operation(summary = "New customers, with a period of its own (today unless stated otherwise)",
+            description = "datePreset: TODAY, YESTERDAY, LAST_7_DAYS, LAST_30_DAYS or CUSTOM with dateFrom and dateTo. "
+                    + "Deleted and blocked accounts are not counted.")
+    @GetMapping("/new-registrations")
+    public DashboardNewRegistrations newRegistrations(
+            @RequestParam(defaultValue = "TODAY") DashboardRange.Preset datePreset,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
+        DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
+        return dashboardListService.newRegistrations(range.from(), range.to());
+    }
+
+    @Operation(summary = "Customers with a valid subscription, and the count per plan",
+            description = "sort: purchasedAt_desc (default), purchasedAt_asc, registeredAt_desc, registeredAt_asc. "
+                    + "Only status ACTIVE is supported.")
+    @GetMapping("/subscriptions")
+    public DashboardPage<DashboardSubscriptionRow, DashboardSubscriptionRow.Summary> subscriptions(
+            @RequestParam(defaultValue = "ACTIVE") String status,
+            @RequestParam(required = false) Long packageId,
+            @RequestParam(required = false) List<String> paymentProviders,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        if (!"ACTIVE".equals(status)) {
+            throw new BadRequestException("status must be ACTIVE");
+        }
+        return dashboardListService.activeSubscriptions(packageId, paymentProviders, q, sort, page, size);
+    }
+
+    @Operation(summary = "Successful payments behind the income card",
+            description = "Days are Baku days. sort: paidAt_desc (default), paidAt_asc, amount_desc, amount_asc.")
+    @GetMapping("/payments")
+    public DashboardPage<DashboardPaymentRow, DashboardPaymentRow.Summary> payments(
+            @RequestParam(defaultValue = "LAST_30_DAYS") DashboardRange.Preset datePreset,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) List<String> paymentProviders,
+            @RequestParam(required = false) List<Long> packageIds,
+            @RequestParam(required = false) List<Integer> durations,
+            @RequestParam(required = false) String platform,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
+        return dashboardListService.payments(range.from(), range.to(),
+                new PaymentFilter(paymentProviders, packageIds, durations, platform, q), sort, page, size);
+    }
+
+    @Operation(summary = "The same payments as CSV")
+    @GetMapping(value = "/payments/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<String> exportPayments(
+            @RequestParam(defaultValue = "LAST_30_DAYS") DashboardRange.Preset datePreset,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) List<String> paymentProviders,
+            @RequestParam(required = false) List<Long> packageIds,
+            @RequestParam(required = false) List<Integer> durations,
+            @RequestParam(required = false) String platform,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort) {
+        DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
+        return csv("payments", range, dashboardListService.paymentsCsv(range.from(), range.to(),
+                new PaymentFilter(paymentProviders, packageIds, durations, platform, q), sort));
+    }
+
+    @Operation(summary = "Refunds, read only",
+            description = "A refund belongs to the day the bank confirmed it, or to the day it was started until then. "
+                    + "sort: refundedAt_desc (default), refundedAt_asc, amount_desc, amount_asc.")
+    @GetMapping("/refunds")
+    public DashboardPage<DashboardRefundRow, DashboardRefundRow.Summary> refunds(
+            @RequestParam(defaultValue = "LAST_30_DAYS") DashboardRange.Preset datePreset,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) String bankStatus,
+            @RequestParam(required = false) List<String> types,
+            @RequestParam(required = false) List<String> paymentProviders,
+            @RequestParam(required = false) List<Long> packageIds,
+            @RequestParam(required = false) List<Long> adminUserIds,
+            @RequestParam(defaultValue = "false") boolean onlyAfterVisits,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
+        return dashboardListService.refunds(range.from(), range.to(), new RefundFilter(bankStatus, types,
+                paymentProviders, packageIds, adminUserIds, onlyAfterVisits, q), sort, page, size);
+    }
+
+    @Operation(summary = "The same refunds as CSV")
+    @GetMapping(value = "/refunds/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<String> exportRefunds(
+            @RequestParam(defaultValue = "LAST_30_DAYS") DashboardRange.Preset datePreset,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false) String bankStatus,
+            @RequestParam(required = false) List<String> types,
+            @RequestParam(required = false) List<String> paymentProviders,
+            @RequestParam(required = false) List<Long> packageIds,
+            @RequestParam(required = false) List<Long> adminUserIds,
+            @RequestParam(defaultValue = "false") boolean onlyAfterVisits,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort) {
+        DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
+        return csv("refunds", range, dashboardListService.refundsCsv(range.from(), range.to(), new RefundFilter(
+                bankStatus, types, paymentProviders, packageIds, adminUserIds, onlyAfterVisits, q), sort));
+    }
+
+    private static ResponseEntity<String> csv(String name, DashboardRange range, String content) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=" + name + "_" + range.from() + "_" + range.to() + ".csv")
+                .body(content);
     }
 
     @Operation(summary = "Dashboard customers list with platform / registration / purchase columns")

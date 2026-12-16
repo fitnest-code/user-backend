@@ -9,6 +9,7 @@ import az.fitnest.user.dto.response.UserStatisticsResponse;
 import az.fitnest.user.model.entity.UserProfile;
 import az.fitnest.user.repository.UserProfileRepository;
 import az.fitnest.user.service.AdminUserService;
+import az.fitnest.user.service.CustomerDirectory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -34,6 +35,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final az.fitnest.user.client.DevicePlatformGrpcClient devicePlatformGrpcClient;
     private final CatalogGrpcClient catalogGrpcClient;
     private final PaymentCoinGrpcClient paymentCoinGrpcClient;
+    private final CustomerDirectory customerDirectory;
+    private final az.fitnest.user.grpc.IdentityAnalyticsGrpcClient identityAnalyticsClient;
 
     private static final java.util.concurrent.ExecutorService grpcExecutor = 
         java.util.concurrent.Executors.newFixedThreadPool(16, new java.util.concurrent.ThreadFactory() {
@@ -139,8 +142,9 @@ public class AdminUserServiceImpl implements AdminUserService {
     // Caching strategy note: Use a short TTL (2-5 minutes) for admin-users cache in your cache configuration (e.g., Redis, Ehcache).
     // Cached in Caffeine (user-statistics); invalidated on freeze/lifecycle Kafka events.
     @Override
-    @Cacheable(value = "admin-users", key = "{#pageable.pageNumber, #pageable.pageSize, #packageId, #packageDuration, #subscriptionStatus, #sort, #search, #roles}")
-    public PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles) {
+    @Cacheable(value = "admin-users", key = "{#pageable.pageNumber, #pageable.pageSize, #packageId, #packageDuration, #subscriptionStatus, #sort, #search, #roles, #registrationFrom, #registrationTo}")
+    public PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
+            java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo) {
         log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, search={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search, roles);
 
         List<Long> filteredUserIds = null;
@@ -172,12 +176,18 @@ public class AdminUserServiceImpl implements AdminUserService {
 
         if (roles != null && !roles.isEmpty()) {
             try {
-                List<Long> roleUserIds = identityGrpcClient.getUserIdsByRoles(roles);
+                List<Long> roleUserIds = userIdsByRoles(roles);
                 filteredUserIds = intersect(filteredUserIds, roleUserIds);
                 log.info("Filtered user IDs by roles {}: {}", roles, roleUserIds.size());
             } catch (Exception e) {
                 log.error("Failed to fetch user IDs by roles from identity-backend", e);
             }
+        }
+
+        if (registrationFrom != null && registrationTo != null) {
+            List<Long> registered = identityAnalyticsClient.getRegistrations(registrationFrom, registrationTo).stream()
+                    .map(az.fitnest.identity.grpc.Registration::getUserId).toList();
+            filteredUserIds = intersect(filteredUserIds, registered);
         }
 
         boolean hasSearch = search != null && !search.trim().isEmpty();
@@ -277,6 +287,18 @@ public class AdminUserServiceImpl implements AdminUserService {
                 profiles.getNumber() + 1,
                 profiles.getSize()
         );
+    }
+
+    private List<Long> userIdsByRoles(List<String> roles) {
+        if (!roles.contains(CustomerDirectory.CUSTOMER_ROLE)) {
+            return identityGrpcClient.getUserIdsByRoles(roles);
+        }
+        java.util.Set<Long> ids = customerDirectory.customerIds();
+        List<String> others = roles.stream().filter(role -> !role.equals(CustomerDirectory.CUSTOMER_ROLE)).toList();
+        if (!others.isEmpty()) {
+            ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
+        }
+        return List.copyOf(ids);
     }
 
     private Long parseUserId(String search) {
@@ -501,7 +523,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         long totalUsers = 0;
         List<Long> roleUserIds = List.of();
         try {
-            roleUserIds = identityGrpcClient.getUserIdsByRoles(List.of("ROLE_USER"));
+            roleUserIds = List.copyOf(customerDirectory.customerIds());
             totalUsers = roleUserIds.isEmpty() ? 0 : userProfileRepository.countByUserIdIn(roleUserIds);
         } catch (Exception e) {
             log.error("Failed to fetch count of ROLE_USER from identity-backend", e);

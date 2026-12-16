@@ -11,6 +11,11 @@ record DashboardRange(LocalDate from, LocalDate to) {
 
     private static final int MAX_DAYS = 366;
 
+    /** All of them end today, except the two that name another end. */
+    enum Preset {
+        TODAY, YESTERDAY, LAST_7_DAYS, LAST_30_DAYS, THIS_MONTH, LAST_MONTH, LAST_3_MONTHS, THIS_YEAR, CUSTOM
+    }
+
     DashboardRange {
         long days = ChronoUnit.DAYS.between(from, to) + 1;
         if (days < 1 || days > MAX_DAYS) {
@@ -21,7 +26,34 @@ record DashboardRange(LocalDate from, LocalDate to) {
 
     /** The last 30 days unless stated otherwise. */
     static DashboardRange of(LocalDate dateFrom, LocalDate dateTo) {
-        LocalDate to = dateTo != null ? dateTo : LocalDate.now(ZoneId.of("Asia/Baku"));
+        LocalDate to = dateTo != null ? dateTo : today();
         return new DashboardRange(dateFrom != null ? dateFrom : to.minusDays(29), to);
+    }
+
+    static DashboardRange of(Preset preset, LocalDate dateFrom, LocalDate dateTo) {
+        LocalDate today = today();
+        return switch (preset) {
+            case TODAY -> new DashboardRange(today, today);
+            case YESTERDAY -> new DashboardRange(today.minusDays(1), today.minusDays(1));
+            case LAST_7_DAYS -> new DashboardRange(today.minusDays(6), today);
+            case LAST_30_DAYS -> new DashboardRange(today.minusDays(29), today);
+            case THIS_MONTH -> new DashboardRange(today.withDayOfMonth(1), today);
+            case LAST_MONTH -> {
+                LocalDate firstOfThis = today.withDayOfMonth(1);
+                yield new DashboardRange(firstOfThis.minusMonths(1), firstOfThis.minusDays(1));
+            }
+            case LAST_3_MONTHS -> new DashboardRange(today.minusDays(89), today);
+            case THIS_YEAR -> new DashboardRange(today.withDayOfYear(1), today);
+            case CUSTOM -> {
+                if (dateFrom == null || dateTo == null) {
+                    throw new BadRequestException("dateFrom and dateTo are required for CUSTOM");
+                }
+                yield new DashboardRange(dateFrom, dateTo);
+            }
+        };
+    }
+
+    private static LocalDate today() {
+        return LocalDate.now(ZoneId.of("Asia/Baku"));
     }
 }

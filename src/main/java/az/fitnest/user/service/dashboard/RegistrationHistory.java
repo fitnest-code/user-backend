@@ -1,34 +1,35 @@
 package az.fitnest.user.service.dashboard;
 
-import az.fitnest.identity.grpc.CustomerGrowthResponse;
-import az.fitnest.identity.grpc.GrowthPoint;
+import az.fitnest.identity.grpc.Registration;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** New customers per Baku day. */
-record RegistrationHistory(Map<LocalDate, Long> byDay) {
+record RegistrationHistory(Map<LocalDate, List<Long>> byDay) {
 
-    static RegistrationHistory of(CustomerGrowthResponse growth) {
-        return new RegistrationHistory(growth.getDataPointsList().stream().collect(
-                Collectors.toMap(point -> LocalDate.parse(point.getPeriodLabel()), GrowthPoint::getNewCustomers)));
+    static RegistrationHistory of(List<Registration> registrations, Set<Long> customerIds) {
+        return new RegistrationHistory(registrations.stream()
+                .filter(registration -> customerIds.contains(registration.getUserId()))
+                .collect(Collectors.groupingBy(registration -> LocalDate.parse(registration.getDay()),
+                        Collectors.mapping(Registration::getUserId, Collectors.toList()))));
     }
 
-    /** One value per day, zero for days without registrations. */
-    List<Double> between(LocalDate from, LocalDate to) {
-        return from.datesUntil(to.plusDays(1)).map(day -> (double) byDay.getOrDefault(day, 0L)).toList();
-    }
-
-    /** Sums the recorded days, so the cost does not depend on how far apart the dates are. */
-    long count(LocalDate from, LocalDate to) {
+    /** Goes over the recorded days, so the cost does not depend on how far apart the dates are. */
+    Set<Long> userIds(LocalDate from, LocalDate to) {
         return byDay.entrySet().stream()
                 .filter(entry -> !entry.getKey().isBefore(from) && !entry.getKey().isAfter(to))
-                .mapToLong(Map.Entry::getValue)
-                .sum();
+                .flatMap(entry -> entry.getValue().stream())
+                .collect(Collectors.toSet());
+    }
+
+    long count(LocalDate from, LocalDate to) {
+        return userIds(from, to).size();
     }
 
     /** Customers at the end of each day, counted back from the total at the end of the last one. */
@@ -37,7 +38,7 @@ record RegistrationHistory(Map<LocalDate, Long> byDay) {
         long total = totalAtEnd;
         for (LocalDate day = to; !day.isBefore(from); day = day.minusDays(1)) {
             totals.add((double) total);
-            total -= byDay.getOrDefault(day, 0L);
+            total -= byDay.getOrDefault(day, List.of()).size();
         }
         Collections.reverse(totals);
         return totals;

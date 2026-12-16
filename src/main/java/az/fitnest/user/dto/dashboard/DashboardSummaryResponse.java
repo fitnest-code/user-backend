@@ -11,6 +11,8 @@ public record DashboardSummaryResponse(
         DashboardFinanceBlock finance,
         DashboardCustomersBlock customers,
         DashboardSubscriptionsBlock subscriptions,
+        /** Every plan together. */
+        DashboardPackagesTotalBlock packagesTotal,
         List<DashboardPackageCardBlock> packageCards,
         DashboardQrBlock qr,
         List<DashboardTopGymBlock> topGyms,
@@ -20,14 +22,17 @@ public record DashboardSummaryResponse(
         String dateTo
 ) {
     public record DashboardFinanceBlock(
+            /** Net of confirmed refunds. */
             double totalIncome,
             Double incomeDeltaPct,
+            DashboardRefundsBlock refunds,
             double totalObligation,
             Double obligationDeltaPct,
-            double netBalance,
+            /** Part of the obligation, for information: visits of customers who got their money back. */
+            double obligationFromRefundedCustomers,
+            DashboardNetRemainder netRemainder,
             Double netDeltaPct,
-            double marginPct,
-            double refundAmount,
+            /** Instalment payments whose bank transfer is not recorded; not in the income. */
             double pendingBnplAmount,
             /** The largest obligations only. */
             List<DashboardGymRow> obligationGyms,
@@ -36,20 +41,36 @@ public record DashboardSummaryResponse(
             List<Double> netSparkline
     ) {}
 
+    /** Refunds the bank confirmed in the period. */
+    public record DashboardRefundsBlock(
+            double amount,
+            long count,
+            long deltaCount,
+            /** Share of what was paid, or null when nothing was. */
+            Double refundRatePct,
+            /** Started but not confirmed, so in no other number. */
+            DashboardPendingRefunds pending,
+            List<Double> sparkline
+    ) {}
+
+    public record DashboardPendingRefunds(long count, double amount) {}
+
+    /** paidAmount - refundAmount = revenue; revenue - gymObligation = value. */
+    public record DashboardNetRemainder(
+            double paidAmount, double refundAmount, double revenue, double gymObligation, double value) {}
+
     public record DashboardGymRow(Long gymId, String gymName, long qrCount, long primaryGymSelectors, double amount) {}
 
     public record DashboardCustomersBlock(
             long totalCustomers,
             Double totalDeltaPct,
             List<Double> totalSparkline,
-            /** Customers with an active or frozen subscription. */
-            long activeCustomers,
-            Double activeDeltaPct,
-            long newRegistrations,
-            Double newDeltaPct,
-            List<Double> newSparkline,
-            /** Active customers as a share of all customers. */
-            double conversionPct,
+            /** Customers whose subscription is valid right now; frozen ones are counted apart. */
+            long activeSubscriptions,
+            Long activeDelta,
+            List<Double> activeSparkline,
+            /** Share of the period's new customers who also paid in it; null when nobody registered. */
+            Double conversionPct,
             /** In percentage points. */
             Double conversionDeltaPp
     ) {}
@@ -59,9 +80,6 @@ public record DashboardSummaryResponse(
             Double startedDeltaPct,
             List<Double> startedSparkline,
             long last7DaysCount,
-            long activeCount,
-            Long activeDelta,
-            List<Double> activeSparkline,
             long frozenCount,
             long frozenDelta,
             List<Double> frozenSparkline,
@@ -82,12 +100,23 @@ public record DashboardSummaryResponse(
             long last7DaysCount,
             long endingIn30DaysCount,
             double sharePct,
-            List<DurationCount> durations,
+            List<DurationCount> byDuration,
             /** Null when the income could not be loaded. */
             Double revenue
     ) {}
 
-    public record DurationCount(int months, long count) {}
+    /** The share is of the active subscriptions in the same block. */
+    public record DurationCount(int months, long count, double share) {}
+
+    public record DashboardPackagesTotalBlock(
+            long activeCount,
+            Long delta,
+            List<DurationCount> byDuration,
+            long newLast7Days,
+            long endingIn30Days,
+            /** Null when the income could not be loaded. */
+            Double revenue
+    ) {}
 
     public record DashboardQrBlock(
             long totalScans,

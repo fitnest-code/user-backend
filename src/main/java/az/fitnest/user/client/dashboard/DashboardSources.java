@@ -1,7 +1,6 @@
 package az.fitnest.user.client.dashboard;
 
-import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DurationCount;
-
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,8 +11,27 @@ public final class DashboardSources {
     private DashboardSources() {
     }
 
-    public record Income(double totalIncome, double previousIncome, Double incomeDeltaPct, double refundAmount,
-                         double pendingBnplAmount, List<Double> sparkline, Map<Long, Double> incomeByPackage) {}
+    public record Income(double totalIncome, double previousIncome, Double incomeDeltaPct, double paidAmount,
+                         double refundAmount, long refundCount, long previousRefundCount,
+                         long pendingRefundCount, double pendingRefundAmount, double pendingBnplAmount,
+                         List<Double> sparkline, List<Double> refundSparkline, Map<Long, Double> incomeByPackage) {}
+
+    /** Dates in all records are Baku local time. */
+    public record PaymentRecord(Long paymentId, String orderId, LocalDateTime paidAt, Long userId, Long packageId,
+                                Long optionId, String provider, double amount, double coinsUsed, boolean campaign,
+                                boolean transferPending) {}
+
+    public record RefundRecord(Long refundId, LocalDateTime initiatedAt, LocalDateTime bankConfirmedAt, double amount,
+                               String type, String bankStatus, Long initiatedBy, boolean fitcoinReversed,
+                               PaymentRecord payment) {}
+
+    public record SubscriptionRecord(Long subscriptionId, Long userId, Long packageId, String packageName,
+                                     Integer durationMonths, String status, LocalDateTime startAt, LocalDateTime endAt,
+                                     String paymentMethod, String paymentProvider, String paymentOrderId) {}
+
+    public record PlanOption(Long optionId, Long packageId, String packageName, Integer durationMonths) {}
+
+    public record GymEntry(Long userId, LocalDateTime scannedAt, double amount) {}
 
     public record Obligations(double totalObligation, double previousObligation, Double obligationDeltaPct,
                               List<GymObligation> gyms, List<Double> sparkline) {}
@@ -42,6 +60,8 @@ public final class DashboardSources {
 
     public record TopGym(Long gymId, String gymName, String category, Set<Long> packageIds, long qrCount,
                          long uniqueCustomers, double amount, Double trendPct) {}
+
+    public record DurationCount(int months, long count) {}
 
     public record HomeGymCount(Long gymId, long count) {}
 }
