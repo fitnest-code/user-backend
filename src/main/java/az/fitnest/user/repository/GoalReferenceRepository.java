@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface GoalReferenceRepository extends JpaRepository<GoalReference, String> {
     List<GoalReference> findAllByOrderByGoalCodeAsc();
+
+    boolean existsByImageUrlEndingWith(String path);
 }

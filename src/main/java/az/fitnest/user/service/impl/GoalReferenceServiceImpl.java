@@ -77,6 +77,10 @@ public class GoalReferenceServiceImpl implements GoalReferenceService {
 
     @Override
     public byte[] downloadGoalImage(String fsId) {
+        // This address needs no login, so without the check any stored file could be read by guessing its number.
+        if (!goalReferenceRepository.existsByImageUrlEndingWith("/" + fsId)) {
+            return new byte[0];
+        }
         java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
         storageGrpcClient.downloadFile(fsId, response -> {
             if (response.hasFileData()) {

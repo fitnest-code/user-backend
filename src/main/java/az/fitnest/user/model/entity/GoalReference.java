@@ -1,5 +1,6 @@
 package az.fitnest.user.model.entity;
 
+import az.fitnest.user.landing.LandingChangeListener;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -8,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Entity
+@EntityListeners(LandingChangeListener.class)
 @Table(name = "goal_references")
 @Data
 @NoArgsConstructor
