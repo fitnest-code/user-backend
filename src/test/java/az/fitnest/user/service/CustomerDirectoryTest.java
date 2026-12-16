@@ -22,9 +22,13 @@ class CustomerDirectoryTest {
         when(identity.getUserIdsByRoles(List.of("ROLE_USER"))).thenReturn(List.of(1L, 2L, 10L, 11L));
         when(identity.getUserIdsByRoles(argThat(roles -> roles != null && roles.contains("ROLE_PARTNER"))))
                 .thenReturn(List.of(10L, 11L, 12L));
-        // 99 is an admin with a subscription.
-        when(order.getFilteredUserIds(null, null, null, null)).thenReturn(List.of(1L, 11L, 12L, 99L));
+        // 50 is a deleted account whose subscription still runs.
+        when(order.getFilteredUserIds(null, null, null, null)).thenReturn(List.of(1L, 11L, 12L, 50L, 99L));
+        when(identity.getUserIdsByRoles(argThat(roles -> roles != null && roles.contains("ROLE_ADMIN"))))
+                .thenReturn(List.of(98L, 99L));
+        CustomerDirectory directory = new CustomerDirectory(identity, order);
 
-        assertEquals(Set.of(1L, 2L, 11L, 12L), new CustomerDirectory(identity, order).customerIds());
+        assertEquals(Set.of(1L, 2L, 11L, 12L), directory.customerIds());
+        assertEquals(Set.of(50L, 98L, 99L), directory.notCustomerIds());
     }
 }

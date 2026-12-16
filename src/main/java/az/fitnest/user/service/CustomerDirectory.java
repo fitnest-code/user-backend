@@ -31,13 +31,29 @@ public class CustomerDirectory {
         Set<Long> customers = new HashSet<>(identityGrpcClient.getUserIdsByRoles(List.of(CUSTOMER_ROLE)));
         Set<Long> partners = new HashSet<>(identityGrpcClient.getUserIdsByRoles(PARTNER_ROLES));
         customers.removeAll(partners);
-        partners.retainAll(new HashSet<>(orderGrpcClient.getFilteredUserIds(null, null, null, null)));
+        partners.retainAll(subscriberIds());
         customers.addAll(partners);
         return customers;
     }
 
-    /** For payments, subscriptions and entries: a partner found there has a subscription, so only the team is left out. */
+    /**
+     * Left out of subscription numbers: the team and deleted accounts, whose subscriptions may still run.
+     * So the dashboard counts the same people as the customer list.
+     */
+    public Set<Long> notCustomerIds() {
+        Set<Long> others = subscriberIds();
+        others.removeAll(customerIds());
+        others.addAll(teamIds());
+        return others;
+    }
+
+    /** Left out of money and entries. A deleted account's payments and visits still happened, so those stay. */
     public Set<Long> teamIds() {
         return Set.copyOf(identityGrpcClient.getUserIdsByRoles(TEAM_ROLES));
+    }
+
+    /** Everyone who has ever had a subscription. */
+    private Set<Long> subscriberIds() {
+        return new HashSet<>(orderGrpcClient.getFilteredUserIds(null, null, null, null));
     }
 }

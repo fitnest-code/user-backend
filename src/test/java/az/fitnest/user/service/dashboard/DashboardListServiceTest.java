@@ -68,6 +68,7 @@ class DashboardListServiceTest {
     @BeforeEach
     void setUp() {
         when(customerDirectory.teamIds()).thenReturn(TEAM);
+        when(customerDirectory.notCustomerIds()).thenReturn(TEAM);
         when(people.find(any())).thenReturn(Map.of(
                 1L, new Person("Aysel Məmmədova", "0501112233", NOW.minusDays(40)),
                 2L, new Person("=Evil", "0552223344", NOW.minusDays(4)),
