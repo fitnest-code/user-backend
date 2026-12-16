@@ -11,6 +11,8 @@ service IdentityAnalyticsService {
   rpc GetCustomerGrowth(GetCustomerGrowthRequest)  returns (CustomerGrowthResponse);
   // Customer and partner accounts registered in a range, without deleted and blocked ones.
   rpc GetRegistrations(GetRegistrationsRequest)    returns (GetRegistrationsResponse);
+  // Phone type each user logs in with; users it cannot tell are left out.
+  rpc GetPlatforms(GetPlatformsRequest)            returns (GetPlatformsResponse);
 }
 
 message GetActiveUsersKpiRequest {}
@@ -48,6 +50,19 @@ message GetRegistrationsRequest {
 message Registration {
   int64  user_id = 1;
   string day     = 2; // ISO day in Asia/Baku
+}
+
+message GetPlatformsRequest {
+  repeated int64 user_ids = 1;
+}
+
+message UserPlatform {
+  int64  user_id  = 1;
+  string platform = 2; // "IOS" | "ANDROID"
+}
+
+message GetPlatformsResponse {
+  repeated UserPlatform platforms = 1;
 }
 
 message GetRegistrationsResponse {

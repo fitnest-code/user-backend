@@ -65,7 +65,7 @@ public class DashboardCustomerService {
         List<Long> userIds = items.stream().map(AdminUserResponse::id).toList();
 
         Map<Long, String> registrationDates = loadRegistrationDates(userIds);
-        Map<Long, String> platforms = loadPlatforms(userIds);
+        Map<Long, String> platforms = devicePlatformGrpcClient.getPlatforms(userIds);
         Map<Long, String> purchaseDates = loadPurchaseDates(userIds);
 
         List<DashboardCustomerItem> enriched = items.stream()
@@ -102,21 +102,6 @@ public class DashboardCustomerService {
             }
         } catch (Exception e) {
             log.warn("Failed to load registration dates: {}", e.getMessage());
-        }
-        return map;
-    }
-
-    private Map<Long, String> loadPlatforms(List<Long> userIds) {
-        Map<Long, String> map = new HashMap<>();
-        for (Long userId : userIds) {
-            try {
-                String platform = devicePlatformGrpcClient.getUserPlatform(userId);
-                if (platform != null && !platform.isBlank()) {
-                    map.put(userId, platform);
-                }
-            } catch (Exception e) {
-                log.debug("Platform lookup failed for {}: {}", userId, e.getMessage());
-            }
         }
         return map;
     }

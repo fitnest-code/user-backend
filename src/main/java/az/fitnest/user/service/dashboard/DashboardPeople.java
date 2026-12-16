@@ -4,7 +4,6 @@ import az.fitnest.user.client.DevicePlatformGrpcClient;
 import az.fitnest.user.client.IdentityGrpcClient;
 import az.fitnest.user.repository.UserProfileRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
@@ -16,13 +15,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
 
 /** Names, phones and devices for the dashboard lists. */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 class DashboardPeople {
 
     private final UserProfileRepository userProfileRepository;
@@ -52,23 +48,10 @@ class DashboardPeople {
 
     private static final Map<String, String> PLATFORM_NAMES = Map.of("IOS", "iOS", "ANDROID", "Android");
 
-    /** shortcut: one small call per customer, so only for a page of them; a batch call would lift that. */
     Map<Long, String> platforms(Collection<Long> userIds) {
-        Map<Long, String> platforms = new ConcurrentHashMap<>();
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            userIds.forEach(id -> executor.submit(() -> {
-                try {
-                    String platform = devicePlatformGrpcClient.getUserPlatform(id);
-                    String name = PLATFORM_NAMES.get(platform);
-                    if (name != null) {
-                        platforms.put(id, name);
-                    }
-                } catch (Exception e) {
-                    log.debug("Platform lookup failed for {}: {}", id, e.getMessage());
-                }
-            }));
-        }
-        return new HashMap<>(platforms); // unlike the concurrent one, it can be asked for null
+        Map<Long, String> platforms = devicePlatformGrpcClient.getPlatforms(userIds);
+        platforms.replaceAll((id, platform) -> PLATFORM_NAMES.getOrDefault(platform, platform));
+        return platforms;
     }
 
     private static LocalDateTime toBaku(String utc) {
