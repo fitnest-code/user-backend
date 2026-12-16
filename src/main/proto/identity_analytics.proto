@@ -9,6 +9,8 @@ option java_outer_classname = "IdentityAnalyticsProto";
 service IdentityAnalyticsService {
   rpc GetActiveUsersKpi(GetActiveUsersKpiRequest) returns (ActiveUsersKpiResponse);
   rpc GetCustomerGrowth(GetCustomerGrowthRequest)  returns (CustomerGrowthResponse);
+  // Customer and partner accounts registered in a range, without deleted and blocked ones.
+  rpc GetRegistrations(GetRegistrationsRequest)    returns (GetRegistrationsResponse);
 }
 
 message GetActiveUsersKpiRequest {}
@@ -35,4 +37,19 @@ message GrowthPoint {
 message CustomerGrowthResponse {
   repeated GrowthPoint data_points        = 1;
   double               overall_growth_pct = 2;
+}
+
+message GetRegistrationsRequest {
+  // ISO days (Asia/Baku), both inclusive.
+  string date_from = 1;
+  string date_to   = 2;
+}
+
+message Registration {
+  int64  user_id = 1;
+  string day     = 2; // ISO day in Asia/Baku
+}
+
+message GetRegistrationsResponse {
+  repeated Registration registrations = 1;
 }

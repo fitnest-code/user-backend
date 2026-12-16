@@ -8,6 +8,7 @@ import az.fitnest.user.dto.dashboard.DashboardCustomerItem;
 import az.fitnest.user.dto.dashboard.DashboardCustomerPage;
 import az.fitnest.user.dto.response.AdminUserResponse;
 import az.fitnest.user.service.AdminUserService;
+import az.fitnest.user.service.CustomerDirectory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
@@ -55,7 +56,9 @@ public class DashboardCustomerService {
                 subscriptionStatus,
                 sort,
                 search,
-                List.of("ROLE_USER")
+                List.of(CustomerDirectory.CUSTOMER_ROLE),
+                registrationFrom,
+                registrationTo
         );
 
         List<AdminUserResponse> items = base.items() != null ? base.items() : List.of();
@@ -80,7 +83,6 @@ public class DashboardCustomerService {
                         purchaseDates.get(u.id())
                 ))
                 .filter(c -> matchesPlatform(c, platform))
-                .filter(c -> matchesDate(c.registrationDate(), registrationFrom, registrationTo))
                 .filter(c -> matchesDate(c.purchaseDate(), purchaseFrom, purchaseTo))
                 .collect(Collectors.toList());
 

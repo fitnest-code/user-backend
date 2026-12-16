@@ -6,7 +6,8 @@ import az.fitnest.user.dto.response.UserStatisticsResponse;
 import org.springframework.data.domain.Pageable;
 
 public interface AdminUserService {
-    PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, java.util.List<String> roles);
+    PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, java.util.List<String> roles,
+            java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo);
     UserStatisticsResponse getUserStatistics();
     /** Drop list/statistics caches so freeze counts refresh immediately after admin actions. */
     void invalidateListCaches();

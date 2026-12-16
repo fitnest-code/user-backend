@@ -52,9 +52,11 @@ public class AdminUserController {
                             "registrationDate_desc",
                             "registrationDate_asc" })) @RequestParam(required = false) String sort,
             @Parameter(description = "İstifadəçi ID-si, tam adı, e-poçt ünvanı və ya telefon nömrəsi ilə axtar") @RequestParam(required = false) String search,
-            @Parameter(description = "İstifadəçi rolları ilə filtrlə") @RequestParam(required = false) java.util.List<String> roles) {
+            @Parameter(description = "İstifadəçi rolları ilə filtrlə") @RequestParam(required = false) java.util.List<String> roles,
+            @Parameter(description = "Qeydiyyat tarixi (Bakı), başlanğıc; registrationTo ilə birlikdə") @RequestParam(required = false) java.time.LocalDate registrationFrom,
+            @Parameter(description = "Qeydiyyat tarixi (Bakı), son gün daxil") @RequestParam(required = false) java.time.LocalDate registrationTo) {
         return ResponseEntity.ok(adminUserService.getAllUsers(PageRequest.of(page, size), packageId, packageDuration,
-                subscriptionStatus, sort, search, roles));
+                subscriptionStatus, sort, search, roles, registrationFrom, registrationTo));
     }
 
     @Operation(summary = "İstifadəçi statistikasını gətir", description = "Ümumi istifadəçi, aktiv/dondurulmuş, bitmiş və tezliklə bitəcək abunəliklərin sayını qaytarır. refresh=true köhnə cache-i silir (freeze sonrası).")

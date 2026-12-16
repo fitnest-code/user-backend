@@ -4,11 +4,14 @@ import az.fitnest.identity.grpc.ActiveUsersKpiResponse;
 import az.fitnest.identity.grpc.CustomerGrowthResponse;
 import az.fitnest.identity.grpc.GetActiveUsersKpiRequest;
 import az.fitnest.identity.grpc.GetCustomerGrowthRequest;
+import az.fitnest.identity.grpc.GetRegistrationsRequest;
 import az.fitnest.identity.grpc.IdentityAnalyticsServiceGrpc;
+import az.fitnest.identity.grpc.Registration;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -31,13 +34,13 @@ public class IdentityAnalyticsGrpcClient {
         );
     }
 
-    /** One point per Baku day with registrations, both days inclusive. */
-    public CustomerGrowthResponse getDailyCustomerGrowth(LocalDate from, LocalDate to) {
-        return stub.withDeadlineAfter(5, TimeUnit.SECONDS).getCustomerGrowth(
-                GetCustomerGrowthRequest.newBuilder()
+    /** Customer and partner accounts registered on these Baku days, both inclusive; deleted and blocked ones are out. */
+    public List<Registration> getRegistrations(LocalDate from, LocalDate to) {
+        return stub.withDeadlineAfter(5, TimeUnit.SECONDS).getRegistrations(
+                GetRegistrationsRequest.newBuilder()
                         .setDateFrom(from.toString())
                         .setDateTo(to.toString())
                         .build()
-        );
+        ).getRegistrationsList();
     }
 }

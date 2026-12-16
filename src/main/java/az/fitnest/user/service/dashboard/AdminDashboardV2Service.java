@@ -2,10 +2,12 @@ package az.fitnest.user.service.dashboard;
 
 import az.fitnest.user.client.dashboard.DashboardSiblingClient;
 import az.fitnest.user.client.dashboard.DashboardSources.AppQrScans;
+import az.fitnest.user.client.dashboard.DashboardSources.DurationCount;
 import az.fitnest.user.client.dashboard.DashboardSources.HomeGymCount;
 import az.fitnest.user.client.dashboard.DashboardSources.Income;
 import az.fitnest.user.client.dashboard.DashboardSources.Obligations;
 import az.fitnest.user.client.dashboard.DashboardSources.PackageCard;
+import az.fitnest.user.client.dashboard.DashboardSources.PaymentRecord;
 import az.fitnest.user.client.dashboard.DashboardSources.QrScans;
 import az.fitnest.user.client.dashboard.DashboardSources.Subscriptions;
 import az.fitnest.user.client.dashboard.DashboardSources.TopGyms;
@@ -14,13 +16,18 @@ import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardAppQrBloc
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardCustomersBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardFinanceBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardGymRow;
+import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardNetRemainder;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardPackageCardBlock;
+import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardPackagesTotalBlock;
+import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardPendingRefunds;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardQrBlock;
+import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardRefundsBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardSubscriptionsBlock;
 import az.fitnest.user.dto.dashboard.DashboardSummaryResponse.DashboardTopGymBlock;
 import az.fitnest.user.dto.response.UserStatisticsResponse;
 import az.fitnest.user.grpc.IdentityAnalyticsGrpcClient;
 import az.fitnest.user.service.AdminUserService;
+import az.fitnest.user.service.CustomerDirectory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
@@ -35,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
@@ -54,6 +62,8 @@ public class AdminDashboardV2Service {
     private final DashboardSiblingClient siblingClient;
     private final AdminUserService adminUserService;
     private final IdentityAnalyticsGrpcClient identityAnalyticsClient;
+    private final CustomerDirectory customerDirectory;
+    private final DashboardListService listService;
 
     /** Both days inclusive. A summary with a failed block is not cached, so the next load retries it. */
     @Cacheable(cacheNames = "dashboard-v2-summary", key = "{#from, #to}", unless = "!#result.blockErrors().isEmpty()")
@@ -62,9 +72,10 @@ public class AdminDashboardV2Service {
         Map<Long, Long> homeGyms = sources.homeGyms.stream()
                 .collect(Collectors.toMap(HomeGymCount::gymId, HomeGymCount::count));
         return new DashboardSummaryResponse(
-                finance(sources.income, sources.obligations, homeGyms),
+                finance(sources, homeGyms),
                 customers(sources, from, to),
                 subscriptions(sources.subscriptions),
+                packagesTotal(sources.subscriptions, sources.income),
                 packageCards(sources.subscriptions, sources.income),
                 qr(sources.qr),
                 topGyms(sources.topGyms, sources.subscriptions, homeGyms),
@@ -76,25 +87,33 @@ public class AdminDashboardV2Service {
     /** What the other services answered; a failed one is null (or empty) and named in {@code failed}. */
     private record Sources(Income income, Obligations obligations, Subscriptions subscriptions, TopGyms topGyms,
                            QrScans qr, List<HomeGymCount> homeGyms, UserStatisticsResponse customers,
-                           RegistrationHistory registrations, Queue<String> failed) {}
+                           RegistrationHistory registrations, List<PaymentRecord> payments,
+                           Double obligationFromRefunded, Queue<String> failed) {}
 
     /** The calls do not depend on each other, so the page waits for the slowest one, not for their sum. */
     private Sources load(LocalDate from, LocalDate to) {
+        // Without this list the numbers would include the team, so its failure fails the request.
+        Set<Long> team = customerDirectory.teamIds();
+        LocalDate previousFrom = previousFrom(from, to);
         Queue<String> failed = new ConcurrentLinkedQueue<>();
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             Loader loader = new Loader(executor, RequestContextHolder.getRequestAttributes(), failed);
-            var income = loader.start("income", () -> siblingClient.fetchIncomeSummary(from, to));
-            var obligations = loader.start("obligations", () -> siblingClient.fetchGymObligations(from, to));
-            var subscriptions = loader.start("subscriptions", () -> siblingClient.fetchSubscriptionSummary(from, to));
-            var topGyms = loader.start("topGyms", () -> siblingClient.fetchTopGyms(from, to));
-            var qr = loader.start("qrScans", () -> siblingClient.fetchQrScans(from, to));
-            var homeGyms = loader.start("homeGym", siblingClient::fetchHomeGymCounts);
+            var income = loader.start("income", () -> siblingClient.fetchIncomeSummary(from, to, team));
+            var obligations = loader.start("obligations", () -> siblingClient.fetchGymObligations(from, to, team));
+            var subscriptions = loader.start("subscriptions",
+                    () -> siblingClient.fetchSubscriptionSummary(from, to, team));
+            var topGyms = loader.start("topGyms", () -> siblingClient.fetchTopGyms(from, to, team));
+            var qr = loader.start("qrScans", () -> siblingClient.fetchQrScans(from, to, team));
+            var homeGyms = loader.start("homeGym", () -> siblingClient.fetchHomeGymCounts(team));
             var customers = loader.start("customers", adminUserService::getUserStatistics);
             var registrations = loader.start("registrations", () -> RegistrationHistory.of(
-                    identityAnalyticsClient.getDailyCustomerGrowth(previousFrom(from, to), LocalDate.now(BAKU))));
+                    identityAnalyticsClient.getRegistrations(previousFrom, LocalDate.now(BAKU)),
+                    customerDirectory.customerIds()));
+            var payments = loader.start("conversion", () -> siblingClient.fetchPayments(previousFrom, to, team));
+            var refunded = loader.start("refunds", () -> listService.obligationFromRefunded(from, to, team));
             return new Sources(income.join(), obligations.join(), subscriptions.join(), topGyms.join(), qr.join(),
                     homeGyms.thenApply(counts -> counts == null ? List.<HomeGymCount>of() : counts).join(),
-                    customers.join(), registrations.join(), failed);
+                    customers.join(), registrations.join(), payments.join(), refunded.join(), failed);
         }
     }
 
@@ -117,26 +136,33 @@ public class AdminDashboardV2Service {
         }
     }
 
-    private static DashboardFinanceBlock finance(Income income, Obligations obligations, Map<Long, Long> homeGyms) {
-        double in = income == null ? 0 : income.totalIncome();
+    private static DashboardFinanceBlock finance(Sources sources, Map<Long, Long> homeGyms) {
+        Income income = sources.income;
+        Obligations obligations = sources.obligations;
         double out = obligations == null ? 0 : obligations.totalObligation();
         boolean both = income != null && obligations != null;
-        double net = in - out;
-        double previousNet = both ? income.previousIncome() - obligations.previousObligation() : 0;
         List<DashboardGymRow> gyms = obligations == null ? List.of() : obligations.gyms().stream()
                 .limit(OBLIGATION_GYMS)
                 .map(g -> new DashboardGymRow(g.gymId(), g.gymName(), g.qrCount(),
                         homeGyms.getOrDefault(g.gymId(), 0L), g.amount()))
                 .toList();
         return new DashboardFinanceBlock(
-                in,
+                income == null ? 0 : income.totalIncome(),
                 income == null ? null : income.incomeDeltaPct(),
+                income == null ? null : new DashboardRefundsBlock(
+                        income.refundAmount(),
+                        income.refundCount(),
+                        income.refundCount() - income.previousRefundCount(),
+                        DashboardListService.refundRate(income.refundAmount(), income.paidAmount()),
+                        new DashboardPendingRefunds(income.pendingRefundCount(), income.pendingRefundAmount()),
+                        income.refundSparkline()),
                 out,
                 obligations == null ? null : obligations.obligationDeltaPct(),
-                net,
-                changePct(net, previousNet),
-                in > 0 ? round1(net / in * 100) : 0,
-                income == null ? 0 : income.refundAmount(),
+                sources.obligationFromRefunded == null ? 0 : sources.obligationFromRefunded,
+                !both ? null : new DashboardNetRemainder(income.paidAmount(), income.refundAmount(),
+                        income.totalIncome(), out, income.totalIncome() - out),
+                !both ? null : changePct(income.totalIncome() - out,
+                        income.previousIncome() - obligations.previousObligation()),
                 income == null ? 0 : income.pendingBnplAmount(),
                 gyms,
                 income == null ? List.of() : income.sparkline(),
@@ -145,47 +171,48 @@ public class AdminDashboardV2Service {
     }
 
     private static DashboardCustomersBlock customers(Sources sources, LocalDate from, LocalDate to) {
-        RegistrationHistory history = sources.registrations == null
-                ? new RegistrationHistory(Map.of()) : sources.registrations;
-        long registered = history.count(from, to);
-        Double newDelta = changePct(registered, history.count(previousFrom(from, to), from.minusDays(1)));
-        List<Double> newByDay = history.between(from, to);
-        UserStatisticsResponse stats = sources.customers;
-        if (stats == null) {
-            return new DashboardCustomersBlock(0, null, List.of(), 0, null, registered, newDelta, newByDay, 0, null);
+        Subscriptions subscriptions = sources.subscriptions;
+        long active = subscriptions == null ? 0 : subscriptions.activeCount();
+        Long activeDelta = subscriptions == null ? null : subscriptions.activeDelta();
+        List<Double> activeByDay = subscriptions == null ? List.of() : subscriptions.activeSparkline();
+        long total = sources.customers == null ? 0 : sources.customers.totalUsers();
+        RegistrationHistory history = sources.registrations;
+        if (history == null) {
+            return new DashboardCustomersBlock(total, null, List.of(), active, activeDelta, activeByDay, null, null);
         }
-
-        long total = stats.totalUsers();
-        long active = stats.activeOrFrozenSubscriptions();
-        Long activeBefore = activeBefore(active, sources.subscriptions);
-        Double activeDelta = activeBefore == null ? null : changePct(active, activeBefore);
-        double conversion = percent(active, total);
-        if (sources.registrations == null) {
+        Double conversion = conversion(sources, from, to);
+        Double conversionBefore = conversion(sources, previousFrom(from, to), from.minusDays(1));
+        Double conversionDelta = conversion == null || conversionBefore == null
+                ? null : round1(conversion - conversionBefore);
+        if (sources.customers == null) {
             return new DashboardCustomersBlock(
-                    total, null, List.of(), active, activeDelta, 0, null, List.of(), round1(conversion), null);
+                    0, null, List.of(), active, activeDelta, activeByDay, conversion, conversionDelta);
         }
         // The total is today's, so registrations after the period are taken off as well.
         LocalDate today = LocalDate.now(BAKU);
         long totalAtEnd = to.isBefore(today) ? total - history.count(to.plusDays(1), today) : total;
-        long totalBefore = totalAtEnd - registered;
         return new DashboardCustomersBlock(
                 total,
-                changePct(totalAtEnd, totalBefore),
+                changePct(totalAtEnd, totalAtEnd - history.count(from, to)),
                 history.totals(from, to, totalAtEnd),
                 active,
                 activeDelta,
-                registered,
-                newDelta,
-                newByDay,
-                round1(conversion),
-                activeBefore == null || totalBefore <= 0
-                        ? null : round1(conversion - percent(activeBefore, totalBefore)));
+                activeByDay,
+                conversion,
+                conversionDelta);
     }
 
-    /** Active customers before the period, or null while that day is not recorded. */
-    private static Long activeBefore(long active, Subscriptions subscriptions) {
-        return subscriptions == null || subscriptions.activeDelta() == null
-                ? null : active - subscriptions.activeDelta() - subscriptions.frozenDelta();
+    /** Of the customers who registered on these days, the share who also paid on these days. */
+    private static Double conversion(Sources sources, LocalDate from, LocalDate to) {
+        Set<Long> registered = sources.registrations.userIds(from, to);
+        if (registered.isEmpty() || sources.payments == null) {
+            return null;
+        }
+        long paid = sources.payments.stream()
+                .filter(payment -> !payment.paidAt().toLocalDate().isBefore(from)
+                        && !payment.paidAt().toLocalDate().isAfter(to))
+                .map(PaymentRecord::userId).distinct().filter(registered::contains).count();
+        return round1(paid * 100.0 / registered.size());
     }
 
     private static DashboardSubscriptionsBlock subscriptions(Subscriptions s) {
@@ -195,7 +222,6 @@ public class AdminDashboardV2Service {
         return new DashboardSubscriptionsBlock(
                 Math.round(s.sparkline().stream().mapToDouble(Double::doubleValue).sum()),
                 s.activeDeltaPct(), s.sparkline(), s.last7DaysCount(),
-                s.activeCount(), s.activeDelta(), s.activeSparkline(),
                 s.frozenCount(), s.frozenDelta(), s.frozenSparkline(),
                 s.endedInPeriod(), s.endedDelta(), s.endedSparkline(),
                 s.renewedInPeriod(), s.renewedDelta(), s.renewedSparkline());
@@ -208,9 +234,31 @@ public class AdminDashboardV2Service {
         return subscriptions.packageCards().stream()
                 .map(c -> new DashboardPackageCardBlock(
                         c.packageId(), c.packageName(), c.activeCount(), c.activeDelta(), c.frozenCount(),
-                        c.last7DaysCount(), c.endingIn30DaysCount(), c.sharePct(), c.durations(),
+                        c.last7DaysCount(), c.endingIn30DaysCount(), c.sharePct(), shares(c.durations(), c.activeCount()),
                         income == null ? null : income.incomeByPackage().getOrDefault(c.packageId(), 0.0)))
                 .toList();
+    }
+
+    private static DashboardPackagesTotalBlock packagesTotal(Subscriptions subscriptions, Income income) {
+        if (subscriptions == null) {
+            return null;
+        }
+        List<PackageCard> cards = subscriptions.packageCards();
+        Map<Integer, Long> byMonths = cards.stream().flatMap(card -> card.durations().stream()).collect(
+                Collectors.groupingBy(DurationCount::months, TreeMap::new, Collectors.summingLong(DurationCount::count)));
+        return new DashboardPackagesTotalBlock(
+                subscriptions.activeCount(),
+                subscriptions.activeDelta(),
+                shares(byMonths.entrySet().stream().map(e -> new DurationCount(e.getKey(), e.getValue())).toList(),
+                        subscriptions.activeCount()),
+                cards.stream().mapToLong(PackageCard::last7DaysCount).sum(),
+                cards.stream().mapToLong(PackageCard::endingIn30DaysCount).sum(),
+                income == null ? null : income.totalIncome());
+    }
+
+    private static List<DashboardSummaryResponse.DurationCount> shares(List<DurationCount> durations, long active) {
+        return durations.stream().map(d -> new DashboardSummaryResponse.DurationCount(
+                d.months(), d.count(), round1(percent(d.count(), active)))).toList();
     }
 
     private static DashboardQrBlock qr(QrScans qr) {
