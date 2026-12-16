@@ -101,7 +101,7 @@ public class AdminDashboardV2Service {
             var income = loader.start("income", () -> siblingClient.fetchIncomeSummary(from, to, team));
             var obligations = loader.start("obligations", () -> siblingClient.fetchGymObligations(from, to, team));
             var subscriptions = loader.start("subscriptions",
-                    () -> siblingClient.fetchSubscriptionSummary(from, to, team));
+                    () -> siblingClient.fetchSubscriptionSummary(from, to, customerDirectory.notCustomerIds()));
             var topGyms = loader.start("topGyms", () -> siblingClient.fetchTopGyms(from, to, team));
             var qr = loader.start("qrScans", () -> siblingClient.fetchQrScans(from, to, team));
             var homeGyms = loader.start("homeGym", () -> siblingClient.fetchHomeGymCounts(team));

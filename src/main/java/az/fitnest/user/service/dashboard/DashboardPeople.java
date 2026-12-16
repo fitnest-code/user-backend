@@ -50,6 +50,8 @@ class DashboardPeople {
         return people;
     }
 
+    private static final Map<String, String> PLATFORM_NAMES = Map.of("IOS", "iOS", "ANDROID", "Android");
+
     /** shortcut: one small call per customer, so only for a page of them; a batch call would lift that. */
     Map<Long, String> platforms(Collection<Long> userIds) {
         Map<Long, String> platforms = new ConcurrentHashMap<>();
@@ -57,8 +59,9 @@ class DashboardPeople {
             userIds.forEach(id -> executor.submit(() -> {
                 try {
                     String platform = devicePlatformGrpcClient.getUserPlatform(id);
-                    if (platform != null && !platform.isBlank() && !"N/A".equals(platform)) {
-                        platforms.put(id, platform);
+                    String name = PLATFORM_NAMES.get(platform);
+                    if (name != null) {
+                        platforms.put(id, name);
                     }
                 } catch (Exception e) {
                     log.debug("Platform lookup failed for {}: {}", id, e.getMessage());

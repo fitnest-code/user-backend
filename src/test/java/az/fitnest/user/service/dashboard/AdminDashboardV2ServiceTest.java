@@ -62,6 +62,7 @@ class AdminDashboardV2ServiceTest {
     private static final LocalDate TO = TODAY.minusDays(1);
     private static final LocalDate FROM = TODAY.minusDays(2);
     private static final Set<Long> TEAM = Set.of(99L);
+    private static final Set<Long> NOT_CUSTOMERS = Set.of(50L, 99L);
     private static final long STRANGER = 77;
 
     @Mock
@@ -80,6 +81,7 @@ class AdminDashboardV2ServiceTest {
     @BeforeEach
     void allSourcesAnswer() {
         when(customerDirectory.teamIds()).thenReturn(TEAM);
+        when(customerDirectory.notCustomerIds()).thenReturn(NOT_CUSTOMERS);
         when(customerDirectory.customerIds()).thenReturn(Set.of(1L, 2L, 3L, 4L, 5L));
         when(listService.obligationFromRefunded(FROM, TO, TEAM)).thenReturn(7.0);
         when(siblingClient.fetchIncomeSummary(FROM, TO, TEAM)).thenReturn(new Income(200, 100, 100.0, 250, 50, 2, 3, 1,
@@ -89,7 +91,7 @@ class AdminDashboardV2ServiceTest {
         when(siblingClient.fetchGymObligations(FROM, TO, TEAM)).thenReturn(new Obligations(50, 40, 25.0, List.of(
                 new GymObligation(1L, "A", 5, 20), new GymObligation(2L, "B", 4, 15), new GymObligation(3L, "C", 3, 8),
                 new GymObligation(4L, "D", 2, 5), new GymObligation(5L, "E", 1, 2)), List.of(20.0, 30.0)));
-        when(siblingClient.fetchSubscriptionSummary(FROM, TO, TEAM)).thenReturn(new Subscriptions(
+        when(siblingClient.fetchSubscriptionSummary(FROM, TO, NOT_CUSTOMERS)).thenReturn(new Subscriptions(
                 30, 10, 3, 2, 7, 50.0, List.of(1.0, 2.0),
                 10L, List.of(25.0, 30.0), 5, List.of(6.0, 10.0), -1, List.of(3.0, 0.0), 1, List.of(0.0, 2.0),
                 List.of(plan(1L, "Bronze"), plan(2L, "Silver"), plan(3L, "Gold"))));

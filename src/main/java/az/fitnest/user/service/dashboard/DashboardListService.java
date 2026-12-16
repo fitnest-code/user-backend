@@ -318,8 +318,8 @@ public class DashboardListService {
 
     public DashboardPage<DashboardSubscriptionRow, DashboardSubscriptionRow.Summary> activeSubscriptions(
             Long packageId, List<String> providers, String text, String sort, int page, int size) {
-        Set<Long> team = customerDirectory.teamIds();
-        List<SubscriptionRecord> current = siblingClient.fetchActiveSubscriptions(team);
+        Set<Long> notCustomers = customerDirectory.notCustomerIds();
+        List<SubscriptionRecord> current = siblingClient.fetchActiveSubscriptions(notCustomers);
         List<Long> userIds = current.stream().map(SubscriptionRecord::userId).distinct().toList();
         Map<Long, Person> persons = people.find(userIds);
         Map<Long, List<PaymentRecord>> payments = userIds.isEmpty() ? Map.of()
@@ -336,7 +336,7 @@ public class DashboardListService {
                         "registeredAt", Comparator.comparing(DashboardSubscriptionRow::registeredAt,
                                 Comparator.nullsFirst(Comparator.naturalOrder()))), "purchasedAt_desc"))
                 .toList();
-        var found = DashboardPage.of(rows, page, size, new DashboardSubscriptionRow.Summary(tabs(current)));
+        var found = DashboardPage.of(rows, page, size, new DashboardSubscriptionRow.Summary(tabs(notCustomers)));
         return new DashboardPage<>(withPlatformAndEntries(found.content(), current), found.page(), found.size(),
                 found.totalElements(), found.totalPages(), found.summary());
     }
@@ -367,21 +367,18 @@ public class DashboardListService {
     }
 
     /** "All" first, then every plan on sale, also one nobody has. */
-    private List<DashboardSubscriptionRow.Tab> tabs(List<SubscriptionRecord> current) {
-        List<DashboardSubscriptionRow.Tab> tabs = new ArrayList<>();
-        tabs.add(tab(null, null, current));
-        Map<Long, List<SubscriptionRecord>> byPlan = current.stream()
-                .collect(Collectors.groupingBy(SubscriptionRecord::packageId));
+    private List<DashboardSubscriptionRow.Tab> tabs(Set<Long> notCustomers) {
         LocalDate today = LocalDate.now(BAKU);
-        siblingClient.fetchSubscriptionSummary(today, today, Set.of()).packageCards().forEach(plan ->
-                tabs.add(tab(plan.packageId(), plan.packageName(), byPlan.getOrDefault(plan.packageId(), List.of()))));
+        List<DashboardSubscriptionRow.Tab> plans = siblingClient.fetchSubscriptionSummary(today, today, notCustomers)
+                .packageCards().stream()
+                .map(p -> new DashboardSubscriptionRow.Tab(
+                        p.packageId(), p.packageName(), p.activeCount(), p.last7DaysCount()))
+                .toList();
+        List<DashboardSubscriptionRow.Tab> tabs = new ArrayList<>(List.of(new DashboardSubscriptionRow.Tab(null, null,
+                plans.stream().mapToLong(DashboardSubscriptionRow.Tab::activeCount).sum(),
+                plans.stream().mapToLong(DashboardSubscriptionRow.Tab::newLast7Days).sum())));
+        tabs.addAll(plans);
         return tabs;
-    }
-
-    private static DashboardSubscriptionRow.Tab tab(Long packageId, String name, List<SubscriptionRecord> subscriptions) {
-        LocalDateTime weekAgo = LocalDateTime.now(BAKU).minusDays(7);
-        return new DashboardSubscriptionRow.Tab(packageId, name, subscriptions.size(),
-                subscriptions.stream().filter(s -> !s.startAt().isBefore(weekAgo)).count());
     }
 
     // ------------------------------------------------------------- matching
