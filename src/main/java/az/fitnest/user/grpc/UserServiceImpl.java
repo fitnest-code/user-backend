@@ -1,6 +1,8 @@
 package az.fitnest.user.grpc;
 
 import az.fitnest.user.client.CachedIdentityGrpcClient;
+import az.fitnest.user.client.IdentityGrpcClient;
+import az.fitnest.user.model.entity.UserProfile;
 import az.fitnest.user.repository.UserProfileRepository;
 import io.grpc.stub.StreamObserver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,8 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
     private UserProfileRepository userProfileRepository;
     @Autowired
     private CachedIdentityGrpcClient cachedIdentityGrpcClient;
+    @Autowired
+    private IdentityGrpcClient identityGrpcClient;
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -42,30 +46,56 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
             builder.setCreatedAt(identity.createdAt() != null ? identity.createdAt() : "");
         }
 
-        userProfileRepository.findById(request.getUserId()).ifPresent(profile -> {
-            if (profile.getGender() != null) {
-                builder.setGender(profile.getGender().name());
-            }
-            if (profile.getFirstName() != null && !profile.getFirstName().isBlank()) {
-                builder.setFirstName(profile.getFirstName());
-            }
-            if (profile.getLastName() != null && !profile.getLastName().isBlank()) {
-                builder.setLastName(profile.getLastName());
-            }
-            if (profile.getProfileImageUrl() != null && !profile.getProfileImageUrl().isBlank()) {
-                String imgUrl = profile.getProfileImageUrl();
-                if (imgUrl.startsWith("http")) {
-                    builder.setProfileImageUrl(imgUrl);
-                } else {
-                    if (!imgUrl.startsWith("/")) {
-                        imgUrl = "/api/v1/me/profile/images/" + imgUrl;
-                    }
-                    builder.setProfileImageUrl(baseUrl + imgUrl);
-                }
-            }
-        });
+        userProfileRepository.findById(request.getUserId()).ifPresent(profile -> applyProfile(builder, profile));
 
         responseObserver.onNext(builder.build());
         responseObserver.onCompleted();
+    }
+
+    /**
+     * Batch lookup for admin lists: account data (mobile, status) from identity-backend,
+     * name, photo and gender from the profiles this service owns. One identity call and one profile query.
+     */
+    @Override
+    public void getUsersByIds(GetUsersByIdsRequest request, StreamObserver<GetUsersByIdsResponse> responseObserver) {
+        java.util.List<Long> ids = request.getUserIdsList().stream().distinct().toList();
+        java.util.Map<Long, UserResponse.Builder> byId = new java.util.LinkedHashMap<>();
+        try {
+            for (UserResponse u : identityGrpcClient.getUsersByIds(ids)) {
+                byId.put(u.getUserId(), u.toBuilder());
+            }
+        } catch (Exception e) {
+            log.warn("Failed to fetch {} users from identity-backend: {}", ids.size(), e.getMessage());
+        }
+        for (UserProfile profile : userProfileRepository.findAllById(ids)) {
+            applyProfile(byId.computeIfAbsent(profile.getUserId(), id -> UserResponse.newBuilder().setUserId(id)), profile);
+        }
+        GetUsersByIdsResponse.Builder response = GetUsersByIdsResponse.newBuilder();
+        byId.values().forEach(b -> response.addUsers(b.build()));
+        responseObserver.onNext(response.build());
+        responseObserver.onCompleted();
+    }
+
+    private void applyProfile(UserResponse.Builder builder, UserProfile profile) {
+        if (profile.getGender() != null) {
+            builder.setGender(profile.getGender().name());
+        }
+        if (profile.getFirstName() != null && !profile.getFirstName().isBlank()) {
+            builder.setFirstName(profile.getFirstName());
+        }
+        if (profile.getLastName() != null && !profile.getLastName().isBlank()) {
+            builder.setLastName(profile.getLastName());
+        }
+        if (profile.getProfileImageUrl() != null && !profile.getProfileImageUrl().isBlank()) {
+            String imgUrl = profile.getProfileImageUrl();
+            if (imgUrl.startsWith("http")) {
+                builder.setProfileImageUrl(imgUrl);
+            } else {
+                if (!imgUrl.startsWith("/")) {
+                    imgUrl = "/api/v1/me/profile/images/" + imgUrl;
+                }
+                builder.setProfileImageUrl(baseUrl + imgUrl);
+            }
+        }
     }
 }
