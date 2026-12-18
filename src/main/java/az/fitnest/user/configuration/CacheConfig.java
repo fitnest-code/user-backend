@@ -35,6 +35,9 @@ public class CacheConfig {
                 // showing Aktiv rows after order-backend deploy until cache expired).
                 new org.springframework.cache.caffeine.CaffeineCache("admin-users",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
+                // Admin customers table; evicted together with admin-users.
+                new org.springframework.cache.caffeine.CaffeineCache("admin-customers",
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user-statistics",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(10).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("identity_users",

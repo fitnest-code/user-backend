@@ -145,6 +145,14 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Cacheable(value = "admin-users", key = "{#pageable.pageNumber, #pageable.pageSize, #packageId, #packageDuration, #subscriptionStatus, #sort, #search, #roles, #registrationFrom, #registrationTo}")
     public PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
             java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo) {
+        return pageUsers(pageable, packageId, packageDuration, subscriptionStatus, sort, search, roles, registrationFrom, registrationTo,
+                profiles -> mapToResponse(profiles, roles));
+    }
+
+    @Override
+    public <T> PaginatedResponse<T> pageUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
+            java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo,
+            java.util.function.Function<List<UserProfile>, List<T>> toRows) {
         log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, search={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search, roles);
 
         List<Long> filteredUserIds = null;
@@ -229,7 +237,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
                 // Only fetch user profiles for the current page of user IDs
                 List<Long> pageIds = mutableIds.subList(start, end);
-                List<AdminUserResponse> items = mapToResponse(profilesInOrder(pageIds), roles);
+                List<T> items = toRows.apply(profilesInOrder(pageIds));
                 return new PaginatedResponse<>(items, mutableIds.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             } else {
                 // Name-based sort: sort in-memory using lightweight name projections
@@ -250,7 +258,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                         .map(UserProfileRepository.UserIdNameProjection::getUserId)
                         .collect(Collectors.toList());
 
-                List<AdminUserResponse> items = mapToResponse(profilesInOrder(pageIds), roles);
+                List<T> items = toRows.apply(profilesInOrder(pageIds));
                 return new PaginatedResponse<>(items, nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             }
         } else if (hasSearch) {
@@ -266,7 +274,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             profiles = userProfileRepository.findAll(pageable);
         }
 
-        List<AdminUserResponse> items = mapToResponse(profiles.getContent(), roles);
+        List<T> items = toRows.apply(profiles.getContent());
 
         return new PaginatedResponse<>(
                 items,
@@ -592,6 +600,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     @CacheEvict(value = {
             "user-statistics",
             "admin-users",
+            "admin-customers",
             "dashboard-v2-summary",
             "dashboard-v2-customers"
     }, allEntries = true)

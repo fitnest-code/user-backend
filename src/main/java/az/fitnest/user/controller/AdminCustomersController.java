@@ -1,8 +1,8 @@
 package az.fitnest.user.controller;
 
 import az.fitnest.user.dto.admin.CustomersSummaryResponse;
-import az.fitnest.user.dto.response.AdminUserResponse;
-import az.fitnest.user.service.AdminUserService;
+import az.fitnest.user.dto.response.admin.AdminCustomerRow;
+import az.fitnest.user.service.admin.AdminCustomerListService;
 import az.fitnest.user.service.dashboard.AdminCustomersSummaryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.List;
 
 /**
  * Admin panel customers page, under its own /admin/v1 prefix (as the landing site has /landing/v1).
@@ -28,16 +27,15 @@ import java.util.List;
 @Tag(name = "Admin customers", description = "Admin panel: customers list and cards")
 public class AdminCustomersController {
 
-    private static final List<String> CUSTOMERS = List.of("ROLE_USER");
     private static final int MAX_PAGE_SIZE = 100;
 
-    private final AdminUserService adminUserService;
+    private final AdminCustomerListService customerListService;
     private final AdminCustomersSummaryService summaryService;
 
     @Operation(summary = "Customers list: search, package, duration, subscription status, registration dates, sort")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
-    public ResponseEntity<az.fitnest.user.dto.PaginatedResponse<AdminUserResponse>> list(
+    public ResponseEntity<az.fitnest.user.dto.PaginatedResponse<AdminCustomerRow>> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String search,
@@ -48,8 +46,8 @@ public class AdminCustomersController {
             @RequestParam(required = false) LocalDate registrationFrom,
             @RequestParam(required = false) LocalDate registrationTo) {
         PageRequest pageable = PageRequest.of(Math.max(0, page), Math.clamp(size, 1, MAX_PAGE_SIZE));
-        return ResponseEntity.ok(adminUserService.getAllUsers(pageable, packageId, packageDuration,
-                blankToNull(subscriptionStatus), blankToNull(sort), search, CUSTOMERS, registrationFrom, registrationTo));
+        return ResponseEntity.ok(customerListService.list(pageable, packageId, packageDuration,
+                blankToNull(subscriptionStatus), blankToNull(sort), blankToNull(search), registrationFrom, registrationTo));
     }
 
     @Operation(summary = "Customers cards: today's counts and 30-day trend lines")

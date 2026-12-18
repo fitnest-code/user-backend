@@ -239,7 +239,7 @@ public class UserProfileServiceImpl implements UserProfileService {
         @CacheEvict(cacheNames = "identity_users", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
         @CacheEvict(cacheNames = "user_me", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
         @CacheEvict(cacheNames = "user_summaries", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
-        @CacheEvict(cacheNames = "admin-users", allEntries = true)
+        @CacheEvict(cacheNames = {"admin-users", "admin-customers"}, allEntries = true)
     })
     @Override
     public UserProfileResponse updateUserMe(UpdateUserProfileRequest request) {
