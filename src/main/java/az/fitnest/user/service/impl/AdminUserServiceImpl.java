@@ -153,7 +153,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     public <T> PaginatedResponse<T> pageUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
             java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo,
             java.util.function.Function<List<UserProfile>, List<T>> toRows) {
-        log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, search={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search, roles);
+        log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, hasSearch={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search != null && !search.isBlank(), roles);
 
         List<Long> filteredUserIds = null;
         String orderSort = null;
@@ -229,7 +229,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     }
                 }
 
-                int start = (int) pageable.getOffset();
+                int start = (int) Math.min(pageable.getOffset(), Integer.MAX_VALUE); // huge page: clamp so it yields an empty page, not a negative index
                 int end = Math.min(start + pageable.getPageSize(), mutableIds.size());
                 if (start >= mutableIds.size()) {
                     return new PaginatedResponse<>(List.of(), mutableIds.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
@@ -255,7 +255,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                         .comparing((UserProfileRepository.UserIdNameProjection p) -> fullName(p).isEmpty())
                         .thenComparing(asc ? byName : byName.reversed()));
 
-                int start = (int) pageable.getOffset();
+                int start = (int) Math.min(pageable.getOffset(), Integer.MAX_VALUE); // huge page: clamp so it yields an empty page, not a negative index
                 int end = Math.min(start + pageable.getPageSize(), nameList.size());
                 if (start >= nameList.size()) {
                     return new PaginatedResponse<>(List.of(), nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());

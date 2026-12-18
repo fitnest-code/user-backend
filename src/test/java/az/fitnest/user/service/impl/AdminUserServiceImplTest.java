@@ -61,6 +61,22 @@ class AdminUserServiceImplTest {
     }
 
     @Test
+    void hugePageReturnsEmptyPageInsteadOfThrowing() {
+        when(customerDirectory.customerIds()).thenReturn(new HashSet<>(List.of(1L, 2L, 3L)));
+        when(userProfileRepository.findNamesByUserIds(any())).thenReturn(List.of(name(2L, "Aysel")));
+        List<String> roles = List.of(CustomerDirectory.CUSTOMER_ROLE);
+        var huge = PageRequest.of(21_474_837, 100); // offset overflows int
+
+        var byId = service.getAllUsers(huge, null, null, null, "newest", null, roles, null, null);
+        var byName = service.getAllUsers(huge, null, null, null, "name_asc", null, roles, null, null);
+
+        assertThat(byId.items()).isEmpty();
+        assertThat(byId.total()).isEqualTo(3);
+        assertThat(byName.items()).isEmpty();
+        assertThat(byName.total()).isEqualTo(3);
+    }
+
+    @Test
     void likeSearchEscapesWildcardsAndBackslash() {
         assertThat(AdminUserServiceImpl.escapeLike("50%_off\\")).isEqualTo("50\\%\\_off\\\\");
     }
