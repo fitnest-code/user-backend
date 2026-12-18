@@ -602,6 +602,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             "user-statistics",
             "admin-users",
             "admin-customers",
+            "admin-customers-summary",
             "customer-ids",
             "dashboard-v2-summary",
             "dashboard-v2-customers"

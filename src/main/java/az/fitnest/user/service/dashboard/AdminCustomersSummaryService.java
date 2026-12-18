@@ -9,6 +9,7 @@ import az.fitnest.user.grpc.IdentityAnalyticsGrpcClient;
 import az.fitnest.user.service.AdminUserService;
 import az.fitnest.user.service.CustomerDirectory;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 
@@ -32,7 +33,12 @@ public class AdminCustomersSummaryService {
     private final IdentityAnalyticsGrpcClient identityAnalyticsClient;
     private final CustomerDirectory customerDirectory;
 
-    /** The sources are independent, so they run at the same time: the page waits for the slowest one. */
+    /**
+     * The sources are independent, so they run at the same time: the page waits for the slowest one.
+     * Same answer for every admin, so one entry; a failed trend source is not cached.
+     */
+    @Cacheable(value = "admin-customers-summary", key = "'all'",
+            unless = "#result.trends().total().isEmpty() or #result.trends().active().isEmpty()")
     public CustomersSummaryResponse getSummary() {
         LocalDate to = LocalDate.now(BAKU);
         LocalDate from = to.minusDays(DAYS - 1);

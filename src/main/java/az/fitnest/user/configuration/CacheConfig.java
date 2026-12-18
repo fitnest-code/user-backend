@@ -41,6 +41,9 @@ public class CacheConfig {
                 // Who counts as a customer (and who has subscribed): one load shared by list, cards and dashboards.
                 new org.springframework.cache.caffeine.CaffeineCache("customer-ids",
                         Caffeine.newBuilder().expireAfterWrite(60, TimeUnit.SECONDS).maximumSize(1).build()),
+                // Customers page cards + 30-day trends; evicted with the lists, never stored when a trend source failed.
+                new org.springframework.cache.caffeine.CaffeineCache("admin-customers-summary",
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(1).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user-statistics",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(10).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("identity_users",
