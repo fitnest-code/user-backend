@@ -165,23 +165,17 @@ public class AdminUserServiceImpl implements AdminUserService {
             pageable = org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), localSort);
         }
 
+        // A failed filter lookup must fail the request: carrying on would quietly show every user
+        // under a filter the admin believes is applied.
         if (packageId != null || packageDuration != null || subscriptionStatus != null || orderSort != null) {
-            try {
-                filteredUserIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
-                log.info("Filtered user IDs from order-backend: {}", filteredUserIds.size());
-            } catch (Exception e) {
-                log.error("Failed to fetch filtered user IDs from order-backend", e);
-            }
+            filteredUserIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
+            log.info("Filtered user IDs from order-backend: {}", filteredUserIds.size());
         }
 
         if (roles != null && !roles.isEmpty()) {
-            try {
-                List<Long> roleUserIds = userIdsByRoles(roles);
-                filteredUserIds = intersect(filteredUserIds, roleUserIds);
-                log.info("Filtered user IDs by roles {}: {}", roles, roleUserIds.size());
-            } catch (Exception e) {
-                log.error("Failed to fetch user IDs by roles from identity-backend", e);
-            }
+            List<Long> roleUserIds = userIdsByRoles(roles);
+            filteredUserIds = intersect(filteredUserIds, roleUserIds);
+            log.info("Filtered user IDs by roles {}: {}", roles, roleUserIds.size());
         }
 
         if (registrationFrom != null && registrationTo != null) {
@@ -245,11 +239,11 @@ public class AdminUserServiceImpl implements AdminUserService {
                 // Name-based sort: sort in-memory using lightweight name projections
                 List<UserProfileRepository.UserIdNameProjection> nameList = fetchNamesInBatches(filteredUserIds);
                 final boolean asc = sort != null && sort.equalsIgnoreCase("name_asc");
-                nameList.sort((a, b) -> {
-                    String nameA = (a.getFirstName() != null ? a.getFirstName() : "") + " " + (a.getLastName() != null ? a.getLastName() : "");
-                    String nameB = (b.getFirstName() != null ? b.getFirstName() : "") + " " + (b.getLastName() != null ? b.getLastName() : "");
-                    return asc ? nameA.compareToIgnoreCase(nameB) : nameB.compareToIgnoreCase(nameA);
-                });
+                java.text.Collator collator = AZ_COLLATOR;
+                java.util.Comparator<UserProfileRepository.UserIdNameProjection> byName = java.util.Comparator.comparing(
+                        p -> ((p.getFirstName() != null ? p.getFirstName() : "") + " " + (p.getLastName() != null ? p.getLastName() : "")).trim(),
+                        collator);
+                nameList.sort(asc ? byName : byName.reversed());
 
                 int start = (int) pageable.getOffset();
                 int end = Math.min(start + pageable.getPageSize(), nameList.size());
@@ -287,6 +281,25 @@ public class AdminUserServiceImpl implements AdminUserService {
                 profiles.getNumber() + 1,
                 profiles.getSize()
         );
+    }
+
+    /**
+     * Azerbaijani alphabet order, case ignored. The JDK's own "az" collation puts Ə, ı and Ö/Ş in the
+     * wrong places, so the alphabet is spelled out. Letters outside it (e.g. Cyrillic) sort after.
+     */
+    private static final java.text.Collator AZ_COLLATOR = azCollator();
+
+    private static java.text.Collator azCollator() {
+        try {
+            java.text.RuleBasedCollator c = new java.text.RuleBasedCollator(
+                    "< a,A < b,B < c,C < ç,Ç < d,D < e,E < ə,Ə < f,F < g,G < ğ,Ğ < h,H < x,X < ı,I < i,İ < j,J"
+                            + " < k,K < q,Q < l,L < m,M < n,N < o,O < ö,Ö < p,P < r,R < s,S < ş,Ş < t,T < u,U"
+                            + " < ü,Ü < v,V < y,Y < z,Z");
+            c.setStrength(java.text.Collator.SECONDARY);
+            return c;
+        } catch (java.text.ParseException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private List<Long> userIdsByRoles(List<String> roles) {

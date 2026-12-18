@@ -41,8 +41,13 @@ public class CustomerDirectory {
      * So the dashboard counts the same people as the customer list.
      */
     public Set<Long> notCustomerIds() {
+        return notCustomerIds(customerIds());
+    }
+
+    /** Same, for a caller that already has {@link #customerIds()}: saves its three lookups. */
+    public Set<Long> notCustomerIds(Set<Long> customerIds) {
         Set<Long> others = subscriberIds();
-        others.removeAll(customerIds());
+        others.removeAll(customerIds);
         others.addAll(teamIds());
         return others;
     }

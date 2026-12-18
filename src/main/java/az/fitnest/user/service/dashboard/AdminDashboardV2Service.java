@@ -117,7 +117,8 @@ public class AdminDashboardV2Service {
         }
     }
 
-    private record Loader(ExecutorService executor, RequestAttributes request, Queue<String> failed) {
+    /** Shared with {@link AdminCustomersSummaryService}. */
+    record Loader(ExecutorService executor, RequestAttributes request, Queue<String> failed) {
 
         <T> CompletableFuture<T> start(String block, Supplier<T> call) {
             return CompletableFuture.supplyAsync(() -> {
@@ -224,7 +225,8 @@ public class AdminDashboardV2Service {
                 s.activeDeltaPct(), s.sparkline(), s.last7DaysCount(),
                 s.frozenCount(), s.frozenDelta(), s.frozenSparkline(),
                 s.endedInPeriod(), s.endedDelta(), s.endedSparkline(),
-                s.renewedInPeriod(), s.renewedDelta(), s.renewedSparkline());
+                s.renewedInPeriod(), s.renewedDelta(), s.renewedSparkline(),
+                s.expiringSparkline() == null ? List.of() : s.expiringSparkline());
     }
 
     private static List<DashboardPackageCardBlock> packageCards(Subscriptions subscriptions, Income income) {

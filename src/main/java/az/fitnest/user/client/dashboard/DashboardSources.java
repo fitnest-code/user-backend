@@ -44,7 +44,9 @@ public final class DashboardSources {
                                 long frozenDelta, List<Double> frozenSparkline,
                                 long endedDelta, List<Double> endedSparkline,
                                 long renewedDelta, List<Double> renewedSparkline,
-                                List<PackageCard> packageCards) {}
+                                List<PackageCard> packageCards,
+                                /** Null from an order-backend older than this field. */
+                                List<Double> expiringSparkline) {}
 
     /** In tier order, lowest first. */
     public record PackageCard(Long packageId, String packageName, long activeCount, long frozenCount,

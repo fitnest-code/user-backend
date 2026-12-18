@@ -88,7 +88,8 @@ public record DashboardSummaryResponse(
             List<Double> endedSparkline,
             long renewedInPeriod,
             long renewedDelta,
-            List<Double> renewedSparkline
+            List<Double> renewedSparkline,
+            List<Double> expiringSparkline
     ) {}
 
     public record DashboardPackageCardBlock(

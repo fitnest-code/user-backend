@@ -18,12 +18,13 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
     long countByUserIdIn(List<Long> userIds);
 
     // NOTE: For best performance, ensure there are indexes on firstName, lastName, and email columns.
-    // Prefix search (LIKE :query%) allows index usage. Full name search is omitted for index efficiency.
+    // Full name is matched too, so "first last" finds the user.
     @Query("""
         SELECT u FROM UserProfile u
         WHERE (:userId IS NOT NULL AND u.userId = :userId)
            OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
     """)
     Page<UserProfile> searchByQuery(@Param("query") String query, @Param("userId") Long userId, Pageable pageable);
@@ -33,6 +34,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
         WHERE (:userId IS NOT NULL AND u.userId = :userId)
            OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
     """)
     List<Long> searchIdsByQuery(@Param("query") String query, @Param("userId") Long userId);
@@ -43,6 +45,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
            OR (:userId IS NOT NULL AND u.userId = :userId)
            OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
            OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
     """)
     Page<UserProfile> searchByQueryOrUserIds(@Param("query") String query, @Param("userId") Long userId, @Param("userIds") List<Long> userIds, Pageable pageable);
