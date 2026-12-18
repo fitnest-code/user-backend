@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 @EnableCaching
 @EnableScheduling
+// The only cache manager (RedisConfig used to override it with a 1-hour TTL for every cache).
+// shortcut: in-process caches, cleared by Kafka group "user-backend", which reaches one pod per event;
+// fine at 1 replica, switch to a shared cache or per-pod group ids before scaling out.
 public class CacheConfig {
 
     @Bean

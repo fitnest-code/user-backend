@@ -8,9 +8,7 @@ import az.fitnest.user.dto.response.KpiSummaryResponse;
 import az.fitnest.user.dto.response.KpiSummaryResponse.MetricCard;
 import az.fitnest.user.service.DashboardService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -77,16 +75,6 @@ public class DashboardServiceImpl implements DashboardService {
                 .toList();
 
         return new CustomerGrowthResponse(points, grpcResponse.getOverallGrowthPct());
-    }
-
-    // ── Cache Eviction — hər saat başı ───────────────────────────────────────
-    @CacheEvict(
-            cacheNames = {"dashboard-kpi", "dashboard-growth"},
-            allEntries = true
-    )
-    @Scheduled(cron = "0 0 * * * *")
-    public void invalidateDashboardCache() {
-        // hər saat başı keş avtomatik təmizlənir
     }
 
     // ── Köməkçi metod ─────────────────────────────────────────────────────────

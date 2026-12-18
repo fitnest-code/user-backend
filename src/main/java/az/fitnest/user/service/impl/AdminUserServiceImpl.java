@@ -528,10 +528,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     @Override
-    // The key is versioned because the cached response shape changed when the
-    // active/frozen counts were split. Reusing the old key would deserialize
-    // pre-change Redis entries into the new record, leaving the new fields at 0.
-    @Cacheable(value = "user-statistics", key = "'active-frozen-v2'")
+    // sync: concurrent misses wait for one computation instead of each running the eight lookups.
+    @Cacheable(value = "user-statistics", key = "'all'", sync = true)
     public UserStatisticsResponse getUserStatistics() {
         long totalUsers = 0;
         List<Long> roleUserIds = List.of();
