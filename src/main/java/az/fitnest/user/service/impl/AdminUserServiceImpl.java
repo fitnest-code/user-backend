@@ -540,7 +540,8 @@ public class AdminUserServiceImpl implements AdminUserService {
         List<Long> roleUserIds = List.of();
         try {
             roleUserIds = List.copyOf(customerDirectory.customerIds());
-            totalUsers = roleUserIds.isEmpty() ? 0 : userProfileRepository.countByUserIdIn(roleUserIds);
+            // Same people as the list, which also shows customers who have not finished signup.
+            totalUsers = roleUserIds.size();
         } catch (Exception e) {
             log.error("Failed to fetch count of ROLE_USER from identity-backend", e);
             totalUsers = userProfileRepository.count(); // fallback to all
