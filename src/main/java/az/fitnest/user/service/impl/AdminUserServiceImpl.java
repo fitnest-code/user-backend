@@ -229,11 +229,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
                 // Only fetch user profiles for the current page of user IDs
                 List<Long> pageIds = mutableIds.subList(start, end);
-                List<UserProfile> profileList = new ArrayList<>(userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged()).getContent());
-                // Maintain the order of pageIds
-                profileList.sort(java.util.Comparator.comparingInt(p -> pageIds.indexOf(p.getUserId())));
-
-                List<AdminUserResponse> items = mapToResponse(profileList, roles);
+                List<AdminUserResponse> items = mapToResponse(profilesInOrder(pageIds), roles);
                 return new PaginatedResponse<>(items, mutableIds.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             } else {
                 // Name-based sort: sort in-memory using lightweight name projections
@@ -254,10 +250,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                         .map(UserProfileRepository.UserIdNameProjection::getUserId)
                         .collect(Collectors.toList());
 
-                List<UserProfile> profileList = new ArrayList<>(userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged()).getContent());
-                profileList.sort(java.util.Comparator.comparingInt(p -> pageIds.indexOf(p.getUserId())));
-
-                List<AdminUserResponse> items = mapToResponse(profileList, roles);
+                List<AdminUserResponse> items = mapToResponse(profilesInOrder(pageIds), roles);
                 return new PaginatedResponse<>(items, nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             }
         } else if (hasSearch) {
@@ -300,6 +293,18 @@ public class AdminUserServiceImpl implements AdminUserService {
         } catch (java.text.ParseException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Profiles for {@code pageIds}, in that order. A user who has not finished signup has no profile
+     * yet; an unsaved stub keeps their row (filled from identity) so the page and total stay in step.
+     */
+    private List<UserProfile> profilesInOrder(List<Long> pageIds) {
+        java.util.Map<Long, UserProfile> byId = userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged())
+                .stream().collect(Collectors.toMap(UserProfile::getUserId, p -> p, (a, b) -> a));
+        return pageIds.stream()
+                .map(id -> byId.getOrDefault(id, UserProfile.builder().userId(id).build()))
+                .toList();
     }
 
     private List<Long> userIdsByRoles(List<String> roles) {
