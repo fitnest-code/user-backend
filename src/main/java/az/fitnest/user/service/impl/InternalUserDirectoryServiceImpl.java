@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +31,7 @@ public class InternalUserDirectoryServiceImpl implements InternalUserDirectorySe
 
     private final UserProfileRepository userProfileRepository;
     private final IdentityGrpcClient identityGrpcClient;
+    private final az.fitnest.user.service.UserSearch userSearch;
 
     @Override
     @Transactional(readOnly = true)
@@ -76,22 +76,7 @@ public class InternalUserDirectoryServiceImpl implements InternalUserDirectorySe
         }
         String trimmed = query.trim();
         int capped = Math.max(1, Math.min(limit, MAX_LIMIT));
-        Long numericQuery = parseLong(trimmed);
-
-        Set<Long> matches = new LinkedHashSet<>();
-        if (numericQuery != null) {
-            matches.add(numericQuery);
-        }
-        matches.addAll(userProfileRepository.searchIdsByQuery(AdminUserServiceImpl.escapeLike(trimmed), numericQuery));
-
-        // Mobile numbers live in the identity service, not in user_profiles.
-        if (trimmed.matches(".*\\d.*")) {
-            try {
-                matches.addAll(identityGrpcClient.searchUserIdsByMobile(trimmed));
-            } catch (Exception e) {
-                log.warn("Mobile search failed for query '{}': {}", trimmed, e.getMessage());
-            }
-        }
+        Set<Long> matches = userSearch.matchIds(trimmed, true);
 
         return matches.stream().limit(capped).toList();
     }
@@ -160,14 +145,6 @@ public class InternalUserDirectoryServiceImpl implements InternalUserDirectorySe
         } catch (Exception e) {
             log.warn("Identity lookup failed for {} user(s): {}", ids.size(), e.getMessage());
             return Map.of();
-        }
-    }
-
-    private static Long parseLong(String value) {
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException ignored) {
-            return null;
         }
     }
 

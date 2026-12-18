@@ -32,6 +32,7 @@ class AdminUserServiceImplTest {
     @Mock OrderGrpcClient orderGrpcClient;
     @Mock PaymentCoinGrpcClient paymentCoinGrpcClient;
     @Mock CatalogGrpcClient catalogGrpcClient;
+    @Mock az.fitnest.user.service.UserSearch userSearch;
     @InjectMocks AdminUserServiceImpl service;
 
     @Test

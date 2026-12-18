@@ -36,6 +36,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final CatalogGrpcClient catalogGrpcClient;
     private final PaymentCoinGrpcClient paymentCoinGrpcClient;
     private final CustomerDirectory customerDirectory;
+    private final az.fitnest.user.service.UserSearch userSearch;
     private final az.fitnest.user.grpc.IdentityAnalyticsGrpcClient identityAnalyticsClient;
 
     private static final java.util.concurrent.ExecutorService grpcExecutor = 
@@ -201,10 +202,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             }
 
             if (hasSearch) {
-                Long searchUserId = parseUserId(search);
-                List<Long> mobileUserIds = searchMobileUserIds(search);
-
-                java.util.Set<Long> searchMatchIds = getSearchMatchedUserIds(search, searchUserId, mobileUserIds);
+                java.util.Set<Long> searchMatchIds = userSearch.matchIds(search, false);
                 filteredUserIds = filteredUserIds.stream()
                         .filter(searchMatchIds::contains)
                         .collect(Collectors.toList());
@@ -268,8 +266,8 @@ public class AdminUserServiceImpl implements AdminUserService {
                 return new PaginatedResponse<>(items, nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             }
         } else if (hasSearch) {
-            Long searchUserId = parseUserId(search);
-            List<Long> mobileUserIds = searchMobileUserIds(search);
+            Long searchUserId = az.fitnest.user.service.UserSearch.parseUserId(search);
+            List<Long> mobileUserIds = userSearch.mobileMatches(search);
 
             if (mobileUserIds != null && !mobileUserIds.isEmpty()) {
                 profiles = userProfileRepository.searchByQueryOrUserIds(escapeLike(search.trim()), searchUserId, mobileUserIds, pageable);
@@ -333,38 +331,6 @@ public class AdminUserServiceImpl implements AdminUserService {
         java.util.Set<Long> ids = new java.util.HashSet<>(cached);
         ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
         return List.copyOf(ids);
-    }
-
-    private Long parseUserId(String search) {
-        try {
-            return Long.parseLong(search.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private List<Long> searchMobileUserIds(String search) {
-        String trimmed = search.trim();
-        if (!trimmed.matches(".*\\d.*")) {
-            return List.of();
-        }
-        try {
-            return identityGrpcClient.searchUserIdsByMobile(trimmed);
-        } catch (RuntimeException e) {
-            // Fail the request like the other filter lookups: an empty list would be cached as "no results".
-            log.warn("Failed to search users by mobile via gRPC: {}", e.getMessage());
-            throw e;
-        }
-    }
-
-    private java.util.Set<Long> getSearchMatchedUserIds(String search, Long searchUserId, List<Long> mobileUserIds) {
-        List<Long> localMatches = userProfileRepository.searchIdsByQuery(escapeLike(search.trim()), searchUserId);
-
-        java.util.Set<Long> matchedIds = new java.util.HashSet<>(localMatches);
-        if (mobileUserIds != null) {
-            matchedIds.addAll(mobileUserIds);
-        }
-        return matchedIds;
     }
 
     private List<AdminUserResponse> mapToResponse(List<UserProfile> profiles, List<String> roles) {
