@@ -22,6 +22,9 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
     @Autowired
     private IdentityGrpcClient identityGrpcClient;
 
+    // Admin pages ask for one page of rows (≤100); headroom for list exports.
+    private static final int MAX_BATCH = 500;
+
     @Value("${app.base-url}")
     private String baseUrl;
 
@@ -59,10 +62,21 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
     @Override
     public void getUsersByIds(GetUsersByIdsRequest request, StreamObserver<GetUsersByIdsResponse> responseObserver) {
         java.util.List<Long> ids = request.getUserIdsList().stream().distinct().toList();
+        if (ids.size() > MAX_BATCH) {
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                    .withDescription("At most " + MAX_BATCH + " user ids per call").asException());
+            return;
+        }
         java.util.Map<Long, UserResponse.Builder> byId = new java.util.LinkedHashMap<>();
         try {
             for (UserResponse u : identityGrpcClient.getUsersByIds(ids)) {
-                byId.put(u.getUserId(), u.toBuilder());
+                // Only the display fields list screens need; role, lock and session state stay in identity.
+                byId.put(u.getUserId(), UserResponse.newBuilder()
+                        .setUserId(u.getUserId())
+                        .setMobile(u.getMobile())
+                        .setStatus(u.getStatus())
+                        .setFirstName(u.getFirstName())
+                        .setLastName(u.getLastName()));
             }
         } catch (Exception e) {
             log.warn("Failed to fetch {} users from identity-backend: {}", ids.size(), e.getMessage());
