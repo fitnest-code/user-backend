@@ -23,7 +23,7 @@ public class DashboardServiceImpl implements DashboardService {
 
     private final az.fitnest.user.grpc.IdentityAnalyticsGrpcClient identityClient;
     private final az.fitnest.user.grpc.CatalogAnalyticsGrpcClient catalogClient;
-    private final az.fitnest.user.grpc.OrderAnalyticsGrpcClient orderClient;
+    private final az.fitnest.user.client.OrderGrpcClient orderClient;
 
     private static final String PERIOD_LABEL = "son 1 ay";
 

@@ -136,10 +136,6 @@ eureka:
   client:
     enabled: false
 
-jwt:
-  secret: ${JWT_SECRET:your-jwt-secret-change-in-production}
-  issuer: ${JWT_ISSUER:fitnest}
-
 # ✅ Updated service URL
 identity:
   backend:
