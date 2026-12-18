@@ -82,7 +82,7 @@ public class InternalUserDirectoryServiceImpl implements InternalUserDirectorySe
         if (numericQuery != null) {
             matches.add(numericQuery);
         }
-        matches.addAll(userProfileRepository.searchIdsByQuery(trimmed, numericQuery));
+        matches.addAll(userProfileRepository.searchIdsByQuery(AdminUserServiceImpl.escapeLike(trimmed), numericQuery));
 
         // Mobile numbers live in the identity service, not in user_profiles.
         if (trimmed.matches(".*\\d.*")) {

@@ -2,6 +2,7 @@ package az.fitnest.user.controller;
 
 import az.fitnest.user.dto.admin.CustomersSummaryResponse;
 import az.fitnest.user.dto.response.admin.AdminCustomerRow;
+import az.fitnest.user.exception.BadRequestException;
 import az.fitnest.user.service.admin.AdminCustomerListService;
 import az.fitnest.user.service.dashboard.AdminCustomersSummaryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,7 @@ import java.time.LocalDate;
 public class AdminCustomersController {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_SEARCH_LENGTH = 100;
 
     private final AdminCustomerListService customerListService;
     private final AdminCustomersSummaryService summaryService;
@@ -45,6 +47,7 @@ public class AdminCustomersController {
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) LocalDate registrationFrom,
             @RequestParam(required = false) LocalDate registrationTo) {
+        validate(search, registrationFrom, registrationTo);
         PageRequest pageable = PageRequest.of(Math.max(0, page), Math.clamp(size, 1, MAX_PAGE_SIZE));
         return ResponseEntity.ok(customerListService.list(pageable, packageId, packageDuration,
                 blankToNull(subscriptionStatus), blankToNull(sort), blankToNull(search), registrationFrom, registrationTo));
@@ -55,6 +58,18 @@ public class AdminCustomersController {
     @GetMapping("/summary")
     public ResponseEntity<CustomersSummaryResponse> summary() {
         return ResponseEntity.ok(summaryService.getSummary());
+    }
+
+    static void validate(String search, LocalDate from, LocalDate to) {
+        if (search != null && search.trim().length() > MAX_SEARCH_LENGTH) {
+            throw new BadRequestException("search must be at most " + MAX_SEARCH_LENGTH + " characters");
+        }
+        if ((from == null) != (to == null)) {
+            throw new BadRequestException("registrationFrom and registrationTo must be given together");
+        }
+        if (from != null && from.isAfter(to)) {
+            throw new BadRequestException("registrationFrom must not be after registrationTo");
+        }
     }
 
     private static String blankToNull(String value) {

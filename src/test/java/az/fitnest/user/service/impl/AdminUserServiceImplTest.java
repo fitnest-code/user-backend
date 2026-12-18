@@ -45,4 +45,31 @@ class AdminUserServiceImplTest {
 
         assertThat(page.items()).extracting(AdminUserResponse::id).containsExactly(3L, 2L, 1L);
     }
+
+    @Test
+    void nameSortKeepsCustomersWithoutAProfileSoTheTotalMatches() {
+        when(customerDirectory.customerIds()).thenReturn(new HashSet<>(List.of(1L, 2L, 3L)));
+        when(userProfileRepository.findNamesByUserIds(any())).thenReturn(List.of(name(2L, "Aysel")));
+        when(userProfileRepository.findAllByUserIdIn(any(), any())).thenReturn(new PageImpl<>(List.of()));
+        List<String> roles = List.of(CustomerDirectory.CUSTOMER_ROLE);
+
+        var byName = service.getAllUsers(PageRequest.of(0, 10), null, null, null, "name_asc", null, roles, null, null);
+        var byId = service.getAllUsers(PageRequest.of(0, 10), null, null, null, "newest", null, roles, null, null);
+
+        assertThat(byName.total()).isEqualTo(byId.total()).isEqualTo(3);
+        assertThat(byName.items()).extracting(AdminUserResponse::id).startsWith(2L); // named first, the others last
+    }
+
+    @Test
+    void likeSearchEscapesWildcardsAndBackslash() {
+        assertThat(AdminUserServiceImpl.escapeLike("50%_off\\")).isEqualTo("50\\%\\_off\\\\");
+    }
+
+    private static UserProfileRepository.UserIdNameProjection name(Long id, String first) {
+        return new UserProfileRepository.UserIdNameProjection() {
+            public Long getUserId() { return id; }
+            public String getFirstName() { return first; }
+            public String getLastName() { return null; }
+        };
+    }
 }

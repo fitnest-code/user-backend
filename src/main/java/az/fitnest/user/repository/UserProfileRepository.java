@@ -21,20 +21,20 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
     @Query("""
         SELECT u FROM UserProfile u
         WHERE (:userId IS NOT NULL AND u.userId = :userId)
-           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
     """)
     Page<UserProfile> searchByQuery(@Param("query") String query, @Param("userId") Long userId, Pageable pageable);
 
     @Query("""
         SELECT u.userId FROM UserProfile u
         WHERE (:userId IS NOT NULL AND u.userId = :userId)
-           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
     """)
     List<Long> searchIdsByQuery(@Param("query") String query, @Param("userId") Long userId);
 
@@ -42,10 +42,10 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
         SELECT u FROM UserProfile u
         WHERE u.userId IN :userIds
            OR (:userId IS NOT NULL AND u.userId = :userId)
-           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%'))
-           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%'))
+           OR LOWER(u.firstName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.lastName) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(CONCAT(u.firstName, ' ', u.lastName)) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
+           OR LOWER(u.email) LIKE LOWER(CONCAT(:query, '%')) ESCAPE '\\'
     """)
     Page<UserProfile> searchByQueryOrUserIds(@Param("query") String query, @Param("userId") Long userId, @Param("userIds") List<Long> userIds, Pageable pageable);
 

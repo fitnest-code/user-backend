@@ -244,10 +244,16 @@ public class AdminUserServiceImpl implements AdminUserService {
                 List<UserProfileRepository.UserIdNameProjection> nameList = fetchNamesInBatches(filteredUserIds);
                 final boolean asc = sort != null && sort.equalsIgnoreCase("name_asc");
                 java.text.Collator collator = AZ_COLLATOR;
+                // A customer without a profile has no name: keep them (as id sorts do) so the total matches, last either way.
+                java.util.Set<Long> named = nameList.stream().map(UserProfileRepository.UserIdNameProjection::getUserId).collect(Collectors.toSet());
+                for (Long id : filteredUserIds) {
+                    if (!named.contains(id)) nameList.add(new NoName(id));
+                }
                 java.util.Comparator<UserProfileRepository.UserIdNameProjection> byName = java.util.Comparator.comparing(
-                        p -> ((p.getFirstName() != null ? p.getFirstName() : "") + " " + (p.getLastName() != null ? p.getLastName() : "")).trim(),
-                        collator);
-                nameList.sort(asc ? byName : byName.reversed());
+                        AdminUserServiceImpl::fullName, collator);
+                nameList.sort(java.util.Comparator
+                        .comparing((UserProfileRepository.UserIdNameProjection p) -> fullName(p).isEmpty())
+                        .thenComparing(asc ? byName : byName.reversed()));
 
                 int start = (int) pageable.getOffset();
                 int end = Math.min(start + pageable.getPageSize(), nameList.size());
@@ -266,9 +272,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             List<Long> mobileUserIds = searchMobileUserIds(search);
 
             if (mobileUserIds != null && !mobileUserIds.isEmpty()) {
-                profiles = userProfileRepository.searchByQueryOrUserIds(search.trim(), searchUserId, mobileUserIds, pageable);
+                profiles = userProfileRepository.searchByQueryOrUserIds(escapeLike(search.trim()), searchUserId, mobileUserIds, pageable);
             } else {
-                profiles = userProfileRepository.searchByQuery(search.trim(), searchUserId, pageable);
+                profiles = userProfileRepository.searchByQuery(escapeLike(search.trim()), searchUserId, pageable);
             }
         } else {
             profiles = userProfileRepository.findAll(pageable);
@@ -319,11 +325,13 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (!roles.contains(CustomerDirectory.CUSTOMER_ROLE)) {
             return identityGrpcClient.getUserIdsByRoles(roles);
         }
-        java.util.Set<Long> ids = customerDirectory.customerIds();
+        java.util.Set<Long> cached = customerDirectory.customerIds();
         List<String> others = roles.stream().filter(role -> !role.equals(CustomerDirectory.CUSTOMER_ROLE)).toList();
-        if (!others.isEmpty()) {
-            ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
+        if (others.isEmpty()) {
+            return List.copyOf(cached);
         }
+        java.util.Set<Long> ids = new java.util.HashSet<>(cached);
+        ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
         return List.copyOf(ids);
     }
 
@@ -342,14 +350,15 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
         try {
             return identityGrpcClient.searchUserIdsByMobile(trimmed);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            // Fail the request like the other filter lookups: an empty list would be cached as "no results".
             log.warn("Failed to search users by mobile via gRPC: {}", e.getMessage());
-            return List.of();
+            throw e;
         }
     }
 
     private java.util.Set<Long> getSearchMatchedUserIds(String search, Long searchUserId, List<Long> mobileUserIds) {
-        List<Long> localMatches = userProfileRepository.searchIdsByQuery(search.trim(), searchUserId);
+        List<Long> localMatches = userProfileRepository.searchIdsByQuery(escapeLike(search.trim()), searchUserId);
 
         java.util.Set<Long> matchedIds = new java.util.HashSet<>(localMatches);
         if (mobileUserIds != null) {
@@ -544,16 +553,10 @@ public class AdminUserServiceImpl implements AdminUserService {
     // sync: concurrent misses wait for one computation instead of each running the eight lookups.
     @Cacheable(value = "user-statistics", key = "'all'", sync = true)
     public UserStatisticsResponse getUserStatistics() {
-        long totalUsers = 0;
-        List<Long> roleUserIds = List.of();
-        try {
-            roleUserIds = List.copyOf(customerDirectory.customerIds());
-            // Same people as the list, which also shows customers who have not finished signup.
-            totalUsers = roleUserIds.size();
-        } catch (Exception e) {
-            log.error("Failed to fetch count of ROLE_USER from identity-backend", e);
-            totalUsers = userProfileRepository.count(); // fallback to all
-        }
+        // Same people as the list, which also shows customers who have not finished signup.
+        // A failed lookup fails the call: counting every profile instead would include the team.
+        final java.util.Set<Long> roleUserIdSet = customerDirectory.customerIds();
+        long totalUsers = roleUserIdSet.size();
 
         long usersWithLast7Days = 0;
         long finishedSubscriptions = 0;
@@ -561,9 +564,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         long frozenSubscriptions = 0;
         long activeOrFrozenSubscriptions = 0;
 
-        if (!roleUserIds.isEmpty()) {
-            final java.util.Set<Long> roleUserIdSet = new java.util.HashSet<>(roleUserIds);
-
+        if (!roleUserIdSet.isEmpty()) {
             // The four status lookups are independent: run them concurrently on the shared
             // gRPC pool. Each future degrades to an empty list on failure, so a single
             // failing status does not wipe out the remaining statistics.
@@ -601,6 +602,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             "user-statistics",
             "admin-users",
             "admin-customers",
+            "customer-ids",
             "dashboard-v2-summary",
             "dashboard-v2-customers"
     }, allEntries = true)
@@ -642,6 +644,21 @@ public class AdminUserServiceImpl implements AdminUserService {
         return union.size();
     }
 
+    private record NoName(Long userId) implements UserProfileRepository.UserIdNameProjection {
+        @Override public Long getUserId() { return userId; }
+        @Override public String getFirstName() { return null; }
+        @Override public String getLastName() { return null; }
+    }
+
+    private static String fullName(UserProfileRepository.UserIdNameProjection p) {
+        return ((p.getFirstName() != null ? p.getFirstName() : "") + " " + (p.getLastName() != null ? p.getLastName() : "")).trim();
+    }
+
+    /** Makes {@code %}, {@code _} and {@code \} in a search literal for the repository's LIKE ... ESCAPE '\' queries. */
+    public static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     private List<UserProfileRepository.UserIdNameProjection> fetchNamesInBatches(List<Long> userIds) {
         if (userIds == null || userIds.isEmpty()) {
             return new ArrayList<>();
@@ -661,7 +678,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (list2 == null)
             return list1;
         List<Long> mutable = new ArrayList<>(list1);
-        mutable.retainAll(list2);
+        mutable.retainAll(new java.util.HashSet<>(list2)); // a List argument makes this O(n·m)
         return mutable;
     }
 }

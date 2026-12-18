@@ -38,6 +38,9 @@ public class CacheConfig {
                 // Admin customers table; evicted together with admin-users.
                 new org.springframework.cache.caffeine.CaffeineCache("admin-customers",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
+                // Who counts as a customer (and who has subscribed): one load shared by list, cards and dashboards.
+                new org.springframework.cache.caffeine.CaffeineCache("customer-ids",
+                        Caffeine.newBuilder().expireAfterWrite(60, TimeUnit.SECONDS).maximumSize(1).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user-statistics",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(10).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("identity_users",
