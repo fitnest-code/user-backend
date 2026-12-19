@@ -125,7 +125,7 @@ class AdminDashboardV2ServiceTest {
         assertEquals(7.0, finance.obligationFromRefundedCustomers());
         assertEquals(150.0, finance.netDeltaPct());
         assertEquals(List.of(30.0, 120.0), finance.netSparkline());
-        assertEquals(4, finance.obligationGyms().size());
+        assertEquals(5, finance.obligationGyms().size());
         assertEquals(9, finance.obligationGyms().get(0).primaryGymSelectors());
     }
 

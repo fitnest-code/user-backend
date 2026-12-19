@@ -57,7 +57,7 @@ import java.util.stream.IntStream;
 public class AdminDashboardV2Service {
 
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
-    private static final int OBLIGATION_GYMS = 4;
+    private static final int OBLIGATION_GYMS = 10;
 
     private final DashboardSiblingClient siblingClient;
     private final AdminUserService adminUserService;
