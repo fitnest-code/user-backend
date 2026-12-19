@@ -72,7 +72,15 @@ public record DashboardSummaryResponse(
             /** Share of the period's new customers who also paid in it; null when nobody registered. */
             Double conversionPct,
             /** In percentage points. */
-            Double conversionDeltaPp
+            Double conversionDeltaPp,
+            /** The conversion's two steps: who registered in the period, and who of them paid in it. Null without data. */
+            Long registeredCount,
+            Double registeredDeltaPct,
+            Long paidCount,
+            Double paidDeltaPct,
+            /** Per day: registrations, and those registrants' first payment. */
+            List<Double> registeredSparkline,
+            List<Double> paidSparkline
     ) {}
 
     public record DashboardSubscriptionsBlock(

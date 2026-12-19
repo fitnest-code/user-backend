@@ -38,6 +38,8 @@ import org.springframework.web.context.request.RequestContextHolder;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -179,15 +181,24 @@ public class AdminDashboardV2Service {
         long total = sources.customers == null ? 0 : sources.customers.totalUsers();
         RegistrationHistory history = sources.registrations;
         if (history == null) {
-            return new DashboardCustomersBlock(total, null, List.of(), active, activeDelta, activeByDay, null, null);
+            return new DashboardCustomersBlock(total, null, List.of(), active, activeDelta, activeByDay, null, null,
+                    null, null, null, null, List.of(), List.of());
         }
-        Double conversion = conversion(sources, from, to);
-        Double conversionBefore = conversion(sources, previousFrom(from, to), from.minusDays(1));
-        Double conversionDelta = conversion == null || conversionBefore == null
-                ? null : round1(conversion - conversionBefore);
+        Funnel now = funnel(sources, from, to);
+        Funnel before = funnel(sources, previousFrom(from, to), from.minusDays(1));
+        Double conversion = now == null ? null : now.conversion();
+        Double conversionDelta = conversion == null || before == null || before.conversion() == null
+                ? null : round1(conversion - before.conversion());
+        Long registered = now == null ? null : now.registered();
+        Double registeredDelta = now == null || before == null ? null : changePct(now.registered(), before.registered());
+        Long paid = now == null ? null : now.paid();
+        Double paidDelta = now == null || before == null ? null : changePct(now.paid(), before.paid());
+        List<Double> registeredByDay = now == null ? List.of() : now.registeredByDay();
+        List<Double> paidByDay = now == null ? List.of() : now.paidByDay();
         if (sources.customers == null) {
             return new DashboardCustomersBlock(
-                    0, null, List.of(), active, activeDelta, activeByDay, conversion, conversionDelta);
+                    0, null, List.of(), active, activeDelta, activeByDay, conversion, conversionDelta,
+                    registered, registeredDelta, paid, paidDelta, registeredByDay, paidByDay);
         }
         // The total is today's, so registrations after the period are taken off as well.
         LocalDate today = LocalDate.now(BAKU);
@@ -200,20 +211,46 @@ public class AdminDashboardV2Service {
                 activeDelta,
                 activeByDay,
                 conversion,
-                conversionDelta);
+                conversionDelta,
+                registered,
+                registeredDelta,
+                paid,
+                paidDelta,
+                registeredByDay,
+                paidByDay);
     }
 
-    /** Of the customers who registered on these days, the share who also paid on these days. */
-    private static Double conversion(Sources sources, LocalDate from, LocalDate to) {
-        Set<Long> registered = sources.registrations.userIds(from, to);
-        if (registered.isEmpty() || sources.payments == null) {
+    /** Who registered on these days, and who of them also paid on these days, in total and per day. */
+    private record Funnel(long registered, long paid, List<Double> registeredByDay, List<Double> paidByDay) {
+        /** Null when nobody registered. */
+        Double conversion() {
+            return registered == 0 ? null : round1(paid * 100.0 / registered);
+        }
+    }
+
+    /** Null without payments, so a failed source never reads as nobody paying. */
+    private static Funnel funnel(Sources sources, LocalDate from, LocalDate to) {
+        if (sources.payments == null) {
             return null;
         }
-        long paid = sources.payments.stream()
-                .filter(payment -> !payment.paidAt().toLocalDate().isBefore(from)
-                        && !payment.paidAt().toLocalDate().isAfter(to))
-                .map(PaymentRecord::userId).distinct().filter(registered::contains).count();
-        return round1(paid * 100.0 / registered.size());
+        Set<Long> registered = sources.registrations.userIds(from, to);
+        // Each registrant's first payment day in the period.
+        Map<Long, LocalDate> firstPaid = new HashMap<>();
+        for (PaymentRecord payment : sources.payments) {
+            LocalDate day = payment.paidAt().toLocalDate();
+            if (!day.isBefore(from) && !day.isAfter(to) && registered.contains(payment.userId())) {
+                firstPaid.merge(payment.userId(), day, (a, b) -> a.isBefore(b) ? a : b);
+            }
+        }
+        Map<LocalDate, Long> paidOn = firstPaid.values().stream()
+                .collect(Collectors.groupingBy(day -> day, Collectors.counting()));
+        List<Double> registeredByDay = new ArrayList<>();
+        List<Double> paidByDay = new ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+            registeredByDay.add((double) sources.registrations.count(day, day));
+            paidByDay.add((double) paidOn.getOrDefault(day, 0L));
+        }
+        return new Funnel(registered.size(), firstPaid.size(), registeredByDay, paidByDay);
     }
 
     private static DashboardSubscriptionsBlock subscriptions(Subscriptions s) {

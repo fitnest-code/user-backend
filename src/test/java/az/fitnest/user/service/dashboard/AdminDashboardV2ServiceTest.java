@@ -142,6 +142,13 @@ class AdminDashboardV2ServiceTest {
         // Customers 1 and 2 registered, only 1 also paid in the period; before it 4 registered but paid later.
         assertEquals(50.0, customers.conversionPct());
         assertEquals(50.0, customers.conversionDeltaPp());
+        // The funnel behind it: 2 registered (1 before), 1 paid (none before), customer 1 first on FROM.
+        assertEquals(2L, customers.registeredCount());
+        assertEquals(100.0, customers.registeredDeltaPct());
+        assertEquals(1L, customers.paidCount());
+        assertNull(customers.paidDeltaPct());
+        assertEquals(List.of(1.0, 1.0), customers.registeredSparkline());
+        assertEquals(List.of(1.0, 0.0), customers.paidSparkline());
     }
 
     @Test
