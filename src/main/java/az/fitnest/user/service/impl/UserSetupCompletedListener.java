@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 public class UserSetupCompletedListener {
     private final UserProfileRepository userProfileRepository;
     private final EventIdempotencyService idempotencyService;
+    private final az.fitnest.user.service.AdminUserService adminUserService;
 
     @KafkaListener(topics = "user-setup-completed", groupId = "user-backend", containerFactory = "userSetupCompletedKafkaListenerContainerFactory")
     public void onSetupCompleted(UserSetupCompletedEvent event) {
@@ -25,5 +26,7 @@ public class UserSetupCompletedListener {
             return p;
         });
         userProfileRepository.save(profile);
+        // A new customer: the admin list and cards count them from now.
+        adminUserService.invalidateListCaches();
     }
 }

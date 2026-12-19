@@ -71,10 +71,10 @@ public class NotificationsGrpcClient {
                         return d.getNotificationsEnabled();
                     }
                 }
-                az.fitnest.notifications.grpc.Device d = response.getDevices(0);
-                logger.warn("[getUserDeviceNotificationEnabled] No device marked isCurrent, using first deviceId={} for notificationsEnabled={}", d.getDeviceId(), d.getNotificationsEnabled());
-                return d.getNotificationsEnabled();
             }
+            // Nobody turned it off: there is just no active registration (logged out, changed phone, new user).
+            // "false" here would make the iOS app skip registering, so push would never come back.
+            return true;
         } catch (Exception e) {
             logger.error("[getUserDeviceNotificationEnabled] Exception for userId={}: {}", userId, e.getMessage(), e);
         }

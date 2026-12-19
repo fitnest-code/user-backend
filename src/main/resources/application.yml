@@ -63,7 +63,7 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        dialect: az.fitnest.user.configuration.TimestamptzDialect
         format_sql: false
         jdbc:
           batch_size: 50
@@ -135,10 +135,6 @@ spring:
 eureka:
   client:
     enabled: false
-
-jwt:
-  secret: ${JWT_SECRET:your-jwt-secret-change-in-production}
-  issuer: ${JWT_ISSUER:fitnest}
 
 # ✅ Updated service URL
 identity:

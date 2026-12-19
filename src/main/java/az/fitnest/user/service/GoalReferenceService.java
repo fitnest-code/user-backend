@@ -10,6 +10,9 @@ import java.util.List;
 public interface GoalReferenceService {
     List<GoalItemResponse> getAllGoals();
 
+    /** 1-based page; blank search = no filter. Ordered by code. */
+    az.fitnest.user.dto.PaginatedResponse<GoalItemResponse> getGoalsPage(int page, int size, String search);
+
     GoalItemResponse getGoalByCode(String code);
 
     List<GoalItemResponse> getPublicGoals(String language);

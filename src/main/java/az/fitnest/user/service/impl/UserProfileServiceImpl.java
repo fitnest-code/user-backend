@@ -32,7 +32,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-import az.fitnest.catalog.grpc.GymMainPage;
 
 @Service
 @RequiredArgsConstructor
@@ -45,7 +44,6 @@ public class UserProfileServiceImpl implements UserProfileService {
     private final az.fitnest.user.repository.GoalReferenceRepository goalReferenceRepository;
     private final TranslationService translationService;
     private final az.fitnest.user.client.StorageGrpcClient storageGrpcClient;
-    private final CatalogGrpcClient catalogGrpcClient;
     private final OrderGrpcClient orderGrpcClient;
     private final az.fitnest.user.client.PaymentCoinGrpcClient paymentCoinGrpcClient;
     private final LanguageService languageService;
@@ -76,14 +74,7 @@ public class UserProfileServiceImpl implements UserProfileService {
             } else {
                 currentSubscription = messageSource.getMessage("no_plan", null, new java.util.Locale(langCode.toLowerCase()));
             }
-            if (r.getSubscriptionStatus() != null && !r.getSubscriptionStatus().isEmpty()
-                    && !r.getSubscriptionStatus().equals("none")) {
-                if (r.getSubscriptionStatus().equals("no_limits")) {
-                    subscriptionStatus = "No Entry Limits Left";
-                } else {
-                    subscriptionStatus = r.getSubscriptionStatus();
-                }
-            }
+            subscriptionStatus = subscriptionStatusText(r.getSubscriptionStatus(), true);
         } catch (Exception e) {
             currentSubscription = messageSource.getMessage("no_plan", null, new java.util.Locale(langCode.toLowerCase()));
         }
@@ -121,10 +112,8 @@ public class UserProfileServiceImpl implements UserProfileService {
                 logger.warn("No package_name returned for userId={}, defaulting to localized 'No Plan'", userId);
                 currentSubscription = messageSource.getMessage("no_plan", null, new java.util.Locale(langCode.toLowerCase()));
             }
-            if (r.getSubscriptionStatus() != null && !r.getSubscriptionStatus().isEmpty()
-                    && !r.getSubscriptionStatus().equals("none")) {
-                subscriptionStatus = r.getSubscriptionStatus();
-            } else {
+            subscriptionStatus = subscriptionStatusText(r.getSubscriptionStatus(), false);
+            if (subscriptionStatus == null) {
                 logger.warn("No valid subscription_status returned for userId={}, defaulting to 'none'", userId);
             }
         } catch (Exception e) {
@@ -239,7 +228,7 @@ public class UserProfileServiceImpl implements UserProfileService {
         @CacheEvict(cacheNames = "identity_users", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
         @CacheEvict(cacheNames = "user_me", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
         @CacheEvict(cacheNames = "user_summaries", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
-        @CacheEvict(cacheNames = "admin-users", allEntries = true)
+        @CacheEvict(cacheNames = {"admin-users", "admin-customers"}, allEntries = true)
     })
     @Override
     public UserProfileResponse updateUserMe(UpdateUserProfileRequest request) {
@@ -263,14 +252,7 @@ public class UserProfileServiceImpl implements UserProfileService {
             } else {
                 currentSubscription = messageSource.getMessage("no_plan", null, new java.util.Locale(langCode.toLowerCase()));
             }
-            if (r.getSubscriptionStatus() != null && !r.getSubscriptionStatus().isEmpty()
-                    && !r.getSubscriptionStatus().equals("none")) {
-                if (r.getSubscriptionStatus().equals("no_limits")) {
-                    subscriptionStatus = "No Entry Limits Left";
-                } else {
-                    subscriptionStatus = r.getSubscriptionStatus();
-                }
-            }
+            subscriptionStatus = subscriptionStatusText(r.getSubscriptionStatus(), true);
         } catch (Exception e) {
             currentSubscription = messageSource.getMessage("no_plan", null, new java.util.Locale(langCode.toLowerCase()));
         }
@@ -416,8 +398,7 @@ public class UserProfileServiceImpl implements UserProfileService {
     @org.springframework.cache.annotation.Caching(evict = {
         @CacheEvict(cacheNames = "identity_users", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
         @CacheEvict(cacheNames = "user_me", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
-        @CacheEvict(cacheNames = "user_summaries", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()"),
-        @CacheEvict(cacheNames = "users", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()")
+        @CacheEvict(cacheNames = "user_summaries", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()")
     })
     @Override
     public void updateLanguage(UpdateLanguageRequest request) {
@@ -597,10 +578,6 @@ public class UserProfileServiceImpl implements UserProfileService {
         return languageService.getLanguageByCode(langCode);
     }
 
-    public List<GymMainPage> getMainPageGymsFromCatalog() {
-        return catalogGrpcClient.getMainPageGyms().getItemsList();
-    }
-
     private void validateImage(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("error.file_required");
@@ -669,4 +646,15 @@ public class UserProfileServiceImpl implements UserProfileService {
         return "/api/v1/me/profile/images/" + profileImageUrl;
     }
 
+
+    /**
+     * Order status text for the profile payloads; null for blank/"none". getUserMe passes humanize=false and keeps the
+     * raw "no_limits" code (existing /me output); summary and update show "No Entry Limits Left".
+     */
+    private static String subscriptionStatusText(String status, boolean humanize) {
+        if (status == null || status.isEmpty() || status.equals("none")) {
+            return null;
+        }
+        return humanize && status.equals("no_limits") ? "No Entry Limits Left" : status;
+    }
 }

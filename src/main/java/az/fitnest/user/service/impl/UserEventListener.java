@@ -15,6 +15,7 @@ import java.util.Optional;
 public class UserEventListener {
 
     private final CacheManager cacheManager;
+    private final az.fitnest.user.service.AdminUserService adminUserService;
     private final az.fitnest.user.repository.UserProfileRepository userProfileRepository;
     private final az.fitnest.user.repository.UserLocationRepository userLocationRepository;
     private final az.fitnest.user.repository.RecentSearchRepository recentSearchRepository;
@@ -28,7 +29,8 @@ public class UserEventListener {
         if (userIdObj != null) {
             Long userId = parseUserId(userIdObj);
             if (userId != null) {
-                if ("USER_UPDATED".equals(eventType)) {
+                // ACCOUNT_DEACTIVATED: identity's block, deactivate and delete; the admin list shows that status.
+                if ("USER_UPDATED".equals(eventType) || "ACCOUNT_DEACTIVATED".equals(eventType)) {
                     log.info("Received USER_UPDATED event for userId: {}. Evicting caches.", userId);
                     evictCaches(userId);
                 } else if ("USER_HARD_DELETED".equals(eventType)) {
@@ -48,15 +50,8 @@ public class UserEventListener {
         evictCache("identity_users", userId);
         evictCache("user_summaries", userId);
         evictCache("user_me", userId);
-        // Hard delete / profile update changes total user counts on Müştərilər cards.
-        Optional.ofNullable(cacheManager.getCache("admin-users"))
-                .ifPresent(org.springframework.cache.Cache::clear);
-        Optional.ofNullable(cacheManager.getCache("user-statistics"))
-                .ifPresent(org.springframework.cache.Cache::clear);
-        Optional.ofNullable(cacheManager.getCache("dashboard-v2-summary"))
-                .ifPresent(org.springframework.cache.Cache::clear);
-        Optional.ofNullable(cacheManager.getCache("dashboard-v2-customers"))
-                .ifPresent(org.springframework.cache.Cache::clear);
+        // Names, statuses and counts on the admin lists and cards.
+        adminUserService.invalidateListCaches();
     }
 
     private void evictCache(String cacheName, Long userId) {

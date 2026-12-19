@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+// Admin panel customer list: what each customer holds, for a whole page in one call.
+// Copied verbatim into user-backend; change both together.
+package az.fitnest.order.admin;
+
+option java_multiple_files = true;
+option java_package = "az.fitnest.order.grpc.admin";
+option java_outer_classname = "AdminCustomersProto";
+
+service AdminCustomerService {
+  // One database query for the whole page, whatever its size.
+  rpc GetCustomerPlans(GetCustomerPlansRequest) returns (GetCustomerPlansResponse);
+}
+
+message GetCustomerPlansRequest {
+  repeated int64 user_ids = 1;
+}
+
+enum PlanState {
+  PLAN_STATE_UNSPECIFIED = 0;
+  PLAN_STATE_ACTIVE = 1;    // ACTIVE and not past its end
+  PLAN_STATE_FROZEN = 2;
+  PLAN_STATE_FINISHED = 3;  // ended, cancelled, or ACTIVE past its end; holds until the customer renews
+}
+
+message CustomerPlan {
+  int64 package_id = 1;
+  string package_name = 2;
+  int32 duration_months = 3;  // paid months, gift months excluded
+  PlanState state = 4;
+}
+
+message GetCustomerPlansResponse {
+  // Only customers who ever had a subscription; the rest are absent.
+  map<int64, CustomerPlan> plans = 1;
+}

@@ -44,6 +44,18 @@ public class GoalReferenceServiceImpl implements GoalReferenceService {
     }
 
     @Override
+    public az.fitnest.user.dto.PaginatedResponse<GoalItemResponse> getGoalsPage(int page, int size, String search) {
+        String language = resolveLanguageForCache();
+        var pageable = org.springframework.data.domain.PageRequest.of(Math.max(0, page - 1), size,
+                org.springframework.data.domain.Sort.by("goalCode"));
+        String pattern = az.fitnest.user.util.SearchText.likePattern(search);
+        var result = pattern == null
+                ? goalReferenceRepository.findAll(pageable)
+                : goalReferenceRepository.search(pattern, "AZ".equals(language) ? "-" : language, pageable);
+        return az.fitnest.user.dto.PaginatedResponse.of(result.map(goal -> mapToResponse(goal, language)));
+    }
+
+    @Override
     @org.springframework.cache.annotation.Cacheable(value = "goal-by-code", key = "{#code, #root.target.resolveLanguageForCache()}")
     public GoalItemResponse getGoalByCode(String code) {
         GoalReference goal = goalReferenceRepository.findById(code)
@@ -77,6 +89,10 @@ public class GoalReferenceServiceImpl implements GoalReferenceService {
 
     @Override
     public byte[] downloadGoalImage(String fsId) {
+        // This address needs no login, so without the check any stored file could be read by guessing its number.
+        if (!goalReferenceRepository.existsByImageUrlEndingWith("/" + fsId)) {
+            return new byte[0];
+        }
         java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
         storageGrpcClient.downloadFile(fsId, response -> {
             if (response.hasFileData()) {

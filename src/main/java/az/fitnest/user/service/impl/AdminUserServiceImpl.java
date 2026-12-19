@@ -36,6 +36,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final CatalogGrpcClient catalogGrpcClient;
     private final PaymentCoinGrpcClient paymentCoinGrpcClient;
     private final CustomerDirectory customerDirectory;
+    private final az.fitnest.user.service.UserSearch userSearch;
     private final az.fitnest.user.grpc.IdentityAnalyticsGrpcClient identityAnalyticsClient;
 
     private static final java.util.concurrent.ExecutorService grpcExecutor = 
@@ -145,7 +146,15 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Cacheable(value = "admin-users", key = "{#pageable.pageNumber, #pageable.pageSize, #packageId, #packageDuration, #subscriptionStatus, #sort, #search, #roles, #registrationFrom, #registrationTo}")
     public PaginatedResponse<AdminUserResponse> getAllUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
             java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo) {
-        log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, search={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search, roles);
+        return pageUsers(pageable, packageId, packageDuration, subscriptionStatus, sort, search, roles, registrationFrom, registrationTo,
+                profiles -> mapToResponse(profiles, roles));
+    }
+
+    @Override
+    public <T> PaginatedResponse<T> pageUsers(Pageable pageable, Long packageId, Integer packageDuration, String subscriptionStatus, String sort, String search, List<String> roles,
+            java.time.LocalDate registrationFrom, java.time.LocalDate registrationTo,
+            java.util.function.Function<List<UserProfile>, List<T>> toRows) {
+        log.info("Fetching all users with filters: packageId={}, duration={}, status={}, sort={}, hasSearch={}, roles={}", packageId, packageDuration, subscriptionStatus, sort, search != null && !search.isBlank(), roles);
 
         List<Long> filteredUserIds = null;
         String orderSort = null;
@@ -165,23 +174,17 @@ public class AdminUserServiceImpl implements AdminUserService {
             pageable = org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), localSort);
         }
 
+        // A failed filter lookup must fail the request: carrying on would quietly show every user
+        // under a filter the admin believes is applied.
         if (packageId != null || packageDuration != null || subscriptionStatus != null || orderSort != null) {
-            try {
-                filteredUserIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
-                log.info("Filtered user IDs from order-backend: {}", filteredUserIds.size());
-            } catch (Exception e) {
-                log.error("Failed to fetch filtered user IDs from order-backend", e);
-            }
+            filteredUserIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
+            log.info("Filtered user IDs from order-backend: {}", filteredUserIds.size());
         }
 
         if (roles != null && !roles.isEmpty()) {
-            try {
-                List<Long> roleUserIds = userIdsByRoles(roles);
-                filteredUserIds = intersect(filteredUserIds, roleUserIds);
-                log.info("Filtered user IDs by roles {}: {}", roles, roleUserIds.size());
-            } catch (Exception e) {
-                log.error("Failed to fetch user IDs by roles from identity-backend", e);
-            }
+            List<Long> roleUserIds = userIdsByRoles(roles);
+            filteredUserIds = intersect(filteredUserIds, roleUserIds);
+            log.info("Filtered user IDs by roles {}: {}", roles, roleUserIds.size());
         }
 
         if (registrationFrom != null && registrationTo != null) {
@@ -199,10 +202,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             }
 
             if (hasSearch) {
-                Long searchUserId = parseUserId(search);
-                List<Long> mobileUserIds = searchMobileUserIds(search);
-
-                java.util.Set<Long> searchMatchIds = getSearchMatchedUserIds(search, searchUserId, mobileUserIds);
+                java.util.Set<Long> searchMatchIds = userSearch.matchIds(search, false);
                 filteredUserIds = filteredUserIds.stream()
                         .filter(searchMatchIds::contains)
                         .collect(Collectors.toList());
@@ -227,7 +227,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     }
                 }
 
-                int start = (int) pageable.getOffset();
+                int start = (int) Math.min(pageable.getOffset(), Integer.MAX_VALUE); // huge page: clamp so it yields an empty page, not a negative index
                 int end = Math.min(start + pageable.getPageSize(), mutableIds.size());
                 if (start >= mutableIds.size()) {
                     return new PaginatedResponse<>(List.of(), mutableIds.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
@@ -235,23 +235,25 @@ public class AdminUserServiceImpl implements AdminUserService {
 
                 // Only fetch user profiles for the current page of user IDs
                 List<Long> pageIds = mutableIds.subList(start, end);
-                List<UserProfile> profileList = new ArrayList<>(userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged()).getContent());
-                // Maintain the order of pageIds
-                profileList.sort(java.util.Comparator.comparingInt(p -> pageIds.indexOf(p.getUserId())));
-
-                List<AdminUserResponse> items = mapToResponse(profileList, roles);
+                List<T> items = toRows.apply(profilesInOrder(pageIds));
                 return new PaginatedResponse<>(items, mutableIds.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             } else {
                 // Name-based sort: sort in-memory using lightweight name projections
                 List<UserProfileRepository.UserIdNameProjection> nameList = fetchNamesInBatches(filteredUserIds);
                 final boolean asc = sort != null && sort.equalsIgnoreCase("name_asc");
-                nameList.sort((a, b) -> {
-                    String nameA = (a.getFirstName() != null ? a.getFirstName() : "") + " " + (a.getLastName() != null ? a.getLastName() : "");
-                    String nameB = (b.getFirstName() != null ? b.getFirstName() : "") + " " + (b.getLastName() != null ? b.getLastName() : "");
-                    return asc ? nameA.compareToIgnoreCase(nameB) : nameB.compareToIgnoreCase(nameA);
-                });
+                java.text.Collator collator = AZ_COLLATOR;
+                // A customer without a profile has no name: keep them (as id sorts do) so the total matches, last either way.
+                java.util.Set<Long> named = nameList.stream().map(UserProfileRepository.UserIdNameProjection::getUserId).collect(Collectors.toSet());
+                for (Long id : filteredUserIds) {
+                    if (!named.contains(id)) nameList.add(new NoName(id));
+                }
+                java.util.Comparator<UserProfileRepository.UserIdNameProjection> byName = java.util.Comparator.comparing(
+                        AdminUserServiceImpl::fullName, collator);
+                nameList.sort(java.util.Comparator
+                        .comparing((UserProfileRepository.UserIdNameProjection p) -> fullName(p).isEmpty())
+                        .thenComparing(asc ? byName : byName.reversed()));
 
-                int start = (int) pageable.getOffset();
+                int start = (int) Math.min(pageable.getOffset(), Integer.MAX_VALUE); // huge page: clamp so it yields an empty page, not a negative index
                 int end = Math.min(start + pageable.getPageSize(), nameList.size());
                 if (start >= nameList.size()) {
                     return new PaginatedResponse<>(List.of(), nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
@@ -260,26 +262,23 @@ public class AdminUserServiceImpl implements AdminUserService {
                         .map(UserProfileRepository.UserIdNameProjection::getUserId)
                         .collect(Collectors.toList());
 
-                List<UserProfile> profileList = new ArrayList<>(userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged()).getContent());
-                profileList.sort(java.util.Comparator.comparingInt(p -> pageIds.indexOf(p.getUserId())));
-
-                List<AdminUserResponse> items = mapToResponse(profileList, roles);
+                List<T> items = toRows.apply(profilesInOrder(pageIds));
                 return new PaginatedResponse<>(items, nameList.size(), pageable.getPageNumber() + 1, pageable.getPageSize());
             }
         } else if (hasSearch) {
-            Long searchUserId = parseUserId(search);
-            List<Long> mobileUserIds = searchMobileUserIds(search);
+            Long searchUserId = az.fitnest.user.service.UserSearch.parseUserId(search);
+            List<Long> mobileUserIds = userSearch.mobileMatches(search);
 
             if (mobileUserIds != null && !mobileUserIds.isEmpty()) {
-                profiles = userProfileRepository.searchByQueryOrUserIds(search.trim(), searchUserId, mobileUserIds, pageable);
+                profiles = userProfileRepository.searchByQueryOrUserIds(escapeLike(search.trim()), searchUserId, mobileUserIds, pageable);
             } else {
-                profiles = userProfileRepository.searchByQuery(search.trim(), searchUserId, pageable);
+                profiles = userProfileRepository.searchByQuery(escapeLike(search.trim()), searchUserId, pageable);
             }
         } else {
             profiles = userProfileRepository.findAll(pageable);
         }
 
-        List<AdminUserResponse> items = mapToResponse(profiles.getContent(), roles);
+        List<T> items = toRows.apply(profiles.getContent());
 
         return new PaginatedResponse<>(
                 items,
@@ -289,47 +288,49 @@ public class AdminUserServiceImpl implements AdminUserService {
         );
     }
 
+    /**
+     * Azerbaijani alphabet order, case ignored. The JDK's own "az" collation puts Ə, ı and Ö/Ş in the
+     * wrong places, so the alphabet is spelled out. Letters outside it (e.g. Cyrillic) sort after.
+     */
+    private static final java.text.Collator AZ_COLLATOR = azCollator();
+
+    private static java.text.Collator azCollator() {
+        try {
+            java.text.RuleBasedCollator c = new java.text.RuleBasedCollator(
+                    "< a,A < b,B < c,C < ç,Ç < d,D < e,E < ə,Ə < f,F < g,G < ğ,Ğ < h,H < x,X < ı,I < i,İ < j,J"
+                            + " < k,K < q,Q < l,L < m,M < n,N < o,O < ö,Ö < p,P < r,R < s,S < ş,Ş < t,T < u,U"
+                            + " < ü,Ü < v,V < y,Y < z,Z");
+            c.setStrength(java.text.Collator.SECONDARY);
+            return c;
+        } catch (java.text.ParseException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Profiles for {@code pageIds}, in that order. A user who has not finished signup has no profile
+     * yet; an unsaved stub keeps their row (filled from identity) so the page and total stay in step.
+     */
+    private List<UserProfile> profilesInOrder(List<Long> pageIds) {
+        java.util.Map<Long, UserProfile> byId = userProfileRepository.findAllByUserIdIn(pageIds, Pageable.unpaged())
+                .stream().collect(Collectors.toMap(UserProfile::getUserId, p -> p, (a, b) -> a));
+        return pageIds.stream()
+                .map(id -> byId.getOrDefault(id, UserProfile.builder().userId(id).build()))
+                .toList();
+    }
+
     private List<Long> userIdsByRoles(List<String> roles) {
         if (!roles.contains(CustomerDirectory.CUSTOMER_ROLE)) {
             return identityGrpcClient.getUserIdsByRoles(roles);
         }
-        java.util.Set<Long> ids = customerDirectory.customerIds();
+        java.util.Set<Long> cached = customerDirectory.customerIds();
         List<String> others = roles.stream().filter(role -> !role.equals(CustomerDirectory.CUSTOMER_ROLE)).toList();
-        if (!others.isEmpty()) {
-            ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
+        if (others.isEmpty()) {
+            return List.copyOf(cached);
         }
+        java.util.Set<Long> ids = new java.util.HashSet<>(cached);
+        ids.addAll(identityGrpcClient.getUserIdsByRoles(others));
         return List.copyOf(ids);
-    }
-
-    private Long parseUserId(String search) {
-        try {
-            return Long.parseLong(search.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private List<Long> searchMobileUserIds(String search) {
-        String trimmed = search.trim();
-        if (!trimmed.matches(".*\\d.*")) {
-            return List.of();
-        }
-        try {
-            return identityGrpcClient.searchUserIdsByMobile(trimmed);
-        } catch (Exception e) {
-            log.warn("Failed to search users by mobile via gRPC: {}", e.getMessage());
-            return List.of();
-        }
-    }
-
-    private java.util.Set<Long> getSearchMatchedUserIds(String search, Long searchUserId, List<Long> mobileUserIds) {
-        List<Long> localMatches = userProfileRepository.searchIdsByQuery(search.trim(), searchUserId);
-
-        java.util.Set<Long> matchedIds = new java.util.HashSet<>(localMatches);
-        if (mobileUserIds != null) {
-            matchedIds.addAll(mobileUserIds);
-        }
-        return matchedIds;
     }
 
     private List<AdminUserResponse> mapToResponse(List<UserProfile> profiles, List<String> roles) {
@@ -515,20 +516,13 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     @Override
-    // The key is versioned because the cached response shape changed when the
-    // active/frozen counts were split. Reusing the old key would deserialize
-    // pre-change Redis entries into the new record, leaving the new fields at 0.
-    @Cacheable(value = "user-statistics", key = "'active-frozen-v2'")
+    // sync: concurrent misses wait for one computation instead of each running the eight lookups.
+    @Cacheable(value = "user-statistics", key = "'all'", sync = true)
     public UserStatisticsResponse getUserStatistics() {
-        long totalUsers = 0;
-        List<Long> roleUserIds = List.of();
-        try {
-            roleUserIds = List.copyOf(customerDirectory.customerIds());
-            totalUsers = roleUserIds.isEmpty() ? 0 : userProfileRepository.countByUserIdIn(roleUserIds);
-        } catch (Exception e) {
-            log.error("Failed to fetch count of ROLE_USER from identity-backend", e);
-            totalUsers = userProfileRepository.count(); // fallback to all
-        }
+        // Same people as the list, which also shows customers who have not finished signup.
+        // A failed lookup fails the call: counting every profile instead would include the team.
+        final java.util.Set<Long> roleUserIdSet = customerDirectory.customerIds();
+        long totalUsers = roleUserIdSet.size();
 
         long usersWithLast7Days = 0;
         long finishedSubscriptions = 0;
@@ -536,9 +530,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         long frozenSubscriptions = 0;
         long activeOrFrozenSubscriptions = 0;
 
-        if (!roleUserIds.isEmpty()) {
-            final java.util.Set<Long> roleUserIdSet = new java.util.HashSet<>(roleUserIds);
-
+        if (!roleUserIdSet.isEmpty()) {
             // The four status lookups are independent: run them concurrently on the shared
             // gRPC pool. Each future degrades to an empty list on failure, so a single
             // failing status does not wipe out the remaining statistics.
@@ -575,6 +567,9 @@ public class AdminUserServiceImpl implements AdminUserService {
     @CacheEvict(value = {
             "user-statistics",
             "admin-users",
+            "admin-customers",
+            "admin-customers-summary",
+            "customer-ids",
             "dashboard-v2-summary",
             "dashboard-v2-customers"
     }, allEntries = true)
@@ -616,6 +611,21 @@ public class AdminUserServiceImpl implements AdminUserService {
         return union.size();
     }
 
+    private record NoName(Long userId) implements UserProfileRepository.UserIdNameProjection {
+        @Override public Long getUserId() { return userId; }
+        @Override public String getFirstName() { return null; }
+        @Override public String getLastName() { return null; }
+    }
+
+    private static String fullName(UserProfileRepository.UserIdNameProjection p) {
+        return ((p.getFirstName() != null ? p.getFirstName() : "") + " " + (p.getLastName() != null ? p.getLastName() : "")).trim();
+    }
+
+    /** Makes {@code %}, {@code _} and {@code \} in a search literal for the repository's LIKE ... ESCAPE '\' queries. */
+    public static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     private List<UserProfileRepository.UserIdNameProjection> fetchNamesInBatches(List<Long> userIds) {
         if (userIds == null || userIds.isEmpty()) {
             return new ArrayList<>();
@@ -635,7 +645,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (list2 == null)
             return list1;
         List<Long> mutable = new ArrayList<>(list1);
-        mutable.retainAll(list2);
+        mutable.retainAll(new java.util.HashSet<>(list2)); // a List argument makes this O(n·m)
         return mutable;
     }
 }

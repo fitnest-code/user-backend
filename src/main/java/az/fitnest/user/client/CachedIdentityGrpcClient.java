@@ -36,31 +36,6 @@ public class CachedIdentityGrpcClient {
         return toDto(raw);
     }
 
-    public az.fitnest.user.grpc.OtpSendResponseProto requestEmailChange(Long userId, String newEmail) {
-        return identityGrpcClient.requestEmailChange(userId, newEmail);
-    }
-
-    @CacheEvict(cacheNames = "identity_users", key = "#userId")
-    public IdentityUserResponse confirmEmailChange(Long userId, String otpSessionId, String otpCode) {
-        UserResponse raw = identityGrpcClient.confirmEmailChange(userId, otpSessionId, otpCode);
-        return toDto(raw);
-    }
-
-    public az.fitnest.user.grpc.OtpSendResponseProto requestMobileChange(Long userId, String newMobile) {
-        return identityGrpcClient.requestMobileChange(userId, newMobile);
-    }
-
-    @CacheEvict(cacheNames = "identity_users", key = "#userId")
-    public IdentityUserResponse confirmMobileChange(Long userId, String otpSessionId, String otpCode) {
-        UserResponse raw = identityGrpcClient.confirmMobileChange(userId, otpSessionId, otpCode);
-        return toDto(raw);
-    }
-
-    @CacheEvict(cacheNames = "identity_users", key = "#userId")
-    public void updateProfileImage(Long userId, String imageUrl) {
-        identityGrpcClient.updateProfileImage(userId, imageUrl);
-    }
-
     @CacheEvict(cacheNames = "identity_users", key = "#userId")
     public void updateLanguage(Long userId, String language) {
         identityGrpcClient.updateLanguage(userId, language);

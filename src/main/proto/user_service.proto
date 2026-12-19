@@ -22,6 +22,7 @@ service UserService {
   rpc ConfirmMobileChange(ConfirmMobileChangeRequest) returns (UserResponse);
   rpc SearchUserIdsByMobile(SearchUserIdsByMobileRequest) returns (SearchUserIdsByMobileResponse);
   rpc GetUsersByIds(GetUsersByIdsRequest) returns (GetUsersByIdsResponse);
+  rpc SearchUserIdsByName(SearchUserIdsByNameRequest) returns (SearchUserIdsByNameResponse);
   rpc GetUserIdsByRoles(GetUserIdsByRolesRequest) returns (GetUserIdsByRolesResponse);
   rpc ListUsersByMobilePrefix(ListUsersByMobilePrefixRequest) returns (ListUsersByMobilePrefixResponse);
 }
@@ -148,5 +149,16 @@ message SearchUserIdsByMobileRequest {
 }
 
 message SearchUserIdsByMobileResponse {
+  repeated int64 user_ids = 1;
+}
+
+message SearchUserIdsByNameRequest {
+  // Already-folded or raw text; the server folds it. Matches first name, last name or "first last" by prefix.
+  string query = 1;
+  // Capped server-side at 500.
+  int32 limit = 2;
+}
+
+message SearchUserIdsByNameResponse {
   repeated int64 user_ids = 1;
 }

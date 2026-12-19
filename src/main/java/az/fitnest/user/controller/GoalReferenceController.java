@@ -51,7 +51,14 @@ public class GoalReferenceController {
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Hədəflər uğurla əldə edildi", content = @Content(schema = @Schema(implementation = GoalItemResponse.class)))
     })
-    public ResponseEntity<ApiResponse<List<GoalItemResponse>>> getAllGoals() {
+    public ResponseEntity<ApiResponse<?>> getAllGoals(
+            @Parameter(description = "1-based page; omit for the full unpaged list (legacy)") @RequestParam(required = false) Integer page,
+            @Parameter(description = "Page size (default 20, max 100); used only with page") @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Title or code search; used only with page") @RequestParam(required = false) String search) {
+        if (page != null) {
+            return ResponseEntity.ok(ApiResponse.success(
+                    goalReferenceService.getGoalsPage(Math.max(1, page), Math.min(100, Math.max(1, size)), search)));
+        }
         return ResponseEntity.ok(ApiResponse.success(goalReferenceService.getAllGoals()));
     }
 

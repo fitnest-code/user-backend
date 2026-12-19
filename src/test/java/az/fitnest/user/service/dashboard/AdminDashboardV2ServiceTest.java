@@ -94,7 +94,7 @@ class AdminDashboardV2ServiceTest {
         when(siblingClient.fetchSubscriptionSummary(FROM, TO, NOT_CUSTOMERS)).thenReturn(new Subscriptions(
                 30, 10, 3, 2, 7, 50.0, List.of(1.0, 2.0),
                 10L, List.of(25.0, 30.0), 5, List.of(6.0, 10.0), -1, List.of(3.0, 0.0), 1, List.of(0.0, 2.0),
-                List.of(plan(1L, "Bronze"), plan(2L, "Silver"), plan(3L, "Gold"))));
+                List.of(plan(1L, "Bronze"), plan(2L, "Silver"), plan(3L, "Gold")), List.of(4.0, 2.0)));
         when(siblingClient.fetchTopGyms(FROM, TO, TEAM)).thenReturn(new TopGyms(List.of(
                 new TopGym(1L, "A", "Fitness", Set.of(2L, 3L), 5, 4, 20, null))));
         when(siblingClient.fetchQrScans(FROM, TO, TEAM)).thenReturn(new QrScans(15, 5.0, List.of(7.0, 8.0),
@@ -166,6 +166,7 @@ class AdminDashboardV2ServiceTest {
         assertEquals("Silver+", res.topGyms().get(0).packages());
         assertEquals(9, res.topGyms().get(0).primaryGymSelectors());
         assertEquals(3, res.subscriptions().startedInPeriod());
+        assertEquals(List.of(4.0, 2.0), res.subscriptions().expiringSparkline());
         assertTrue(res.blockErrors().isEmpty());
     }
 

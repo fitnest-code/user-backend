@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 @EnableCaching
 @EnableScheduling
+// The only cache manager (RedisConfig used to override it with a 1-hour TTL for every cache).
+// shortcut: in-process caches, cleared by Kafka group "user-backend", which reaches one pod per event;
+// fine at 1 replica, switch to a shared cache or per-pod group ids before scaling out.
 public class CacheConfig {
 
     @Bean
@@ -32,6 +35,15 @@ public class CacheConfig {
                 // showing Aktiv rows after order-backend deploy until cache expired).
                 new org.springframework.cache.caffeine.CaffeineCache("admin-users",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
+                // Admin customers table; evicted together with admin-users.
+                new org.springframework.cache.caffeine.CaffeineCache("admin-customers",
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(200).build()),
+                // Who counts as a customer (and who has subscribed): one load shared by list, cards and dashboards.
+                new org.springframework.cache.caffeine.CaffeineCache("customer-ids",
+                        Caffeine.newBuilder().expireAfterWrite(60, TimeUnit.SECONDS).maximumSize(1).build()),
+                // Customers page cards + 30-day trends; evicted with the lists, never stored when a trend source failed.
+                new org.springframework.cache.caffeine.CaffeineCache("admin-customers-summary",
+                        Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(1).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("user-statistics",
                         Caffeine.newBuilder().expireAfterWrite(2, TimeUnit.MINUTES).maximumSize(10).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("identity_users",

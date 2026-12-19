@@ -2,15 +2,12 @@ package az.fitnest.user.service.impl;
 
 import az.fitnest.catalog.grpc.ActivePartnersKpiResponse;
 import az.fitnest.identity.grpc.ActiveUsersKpiResponse;
-import az.fitnest.order.grpc.SubscriptionStatisticsResponse;
 import az.fitnest.user.dto.response.CustomerGrowthResponse;
 import az.fitnest.user.dto.response.KpiSummaryResponse;
 import az.fitnest.user.dto.response.KpiSummaryResponse.MetricCard;
 import az.fitnest.user.service.DashboardService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -25,7 +22,8 @@ public class DashboardServiceImpl implements DashboardService {
 
     private final az.fitnest.user.grpc.IdentityAnalyticsGrpcClient identityClient;
     private final az.fitnest.user.grpc.CatalogAnalyticsGrpcClient catalogClient;
-    private final az.fitnest.user.grpc.OrderAnalyticsGrpcClient orderClient;
+    private final az.fitnest.user.client.dashboard.DashboardSiblingClient siblingClient;
+    private final az.fitnest.user.service.CustomerDirectory customerDirectory;
 
     private static final String PERIOD_LABEL = "son 1 ay";
 
@@ -40,8 +38,9 @@ public class DashboardServiceImpl implements DashboardService {
         // 2. catalog-backend → aktiv partnyorlar
         ActivePartnersKpiResponse partnerKpi = catalogClient.getActivePartnersKpi();
 
-        // 3. order-backend → aktiv abunəliklər
-        SubscriptionStatisticsResponse subStats = orderClient.getSubscriptionStatistics();
+        // 3. order-backend → aktiv abunəliklər: the same customer-only count the v2 dashboard and customer list show
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Baku"));
+        long activeSubscriptions = siblingClient.fetchSubscriptionSummary(today, today, customerDirectory.notCustomerIds()).activeCount();
 
         return new KpiSummaryResponse(
                 buildMetricCard(
@@ -53,7 +52,7 @@ public class DashboardServiceImpl implements DashboardService {
                         partnerKpi.getPercentageChange()
                 ),
                 buildMetricCard(
-                        subStats.getUsersActiveOrFrozen(),
+                        activeSubscriptions,
                         0.0   // order-backend artım faizini qaytarmır, default 0
                 )
         );
@@ -77,16 +76,6 @@ public class DashboardServiceImpl implements DashboardService {
                 .toList();
 
         return new CustomerGrowthResponse(points, grpcResponse.getOverallGrowthPct());
-    }
-
-    // ── Cache Eviction — hər saat başı ───────────────────────────────────────
-    @CacheEvict(
-            cacheNames = {"dashboard-kpi", "dashboard-growth"},
-            allEntries = true
-    )
-    @Scheduled(cron = "0 0 * * * *")
-    public void invalidateDashboardCache() {
-        // hər saat başı keş avtomatik təmizlənir
     }
 
     // ── Köməkçi metod ─────────────────────────────────────────────────────────
