@@ -90,6 +90,20 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
         responseObserver.onCompleted();
     }
 
+    /** Ids only (no PII). Name text is folded here so callers send raw input. */
+    @Override
+    public void searchUserIdsByName(SearchUserIdsByNameRequest request, StreamObserver<SearchUserIdsByNameResponse> responseObserver) {
+        String q = az.fitnest.user.util.NameFold.normalize(request.getQuery());
+        SearchUserIdsByNameResponse.Builder response = SearchUserIdsByNameResponse.newBuilder();
+        if (q != null) {
+            int limit = request.getLimit() <= 0 ? MAX_BATCH : Math.min(request.getLimit(), MAX_BATCH);
+            response.addAllUserIds(userProfileRepository.searchIdsByFoldedName(
+                    az.fitnest.user.util.NameFold.escapeLike(az.fitnest.user.util.NameFold.fold(q)), limit));
+        }
+        responseObserver.onNext(response.build());
+        responseObserver.onCompleted();
+    }
+
     private void applyProfile(UserResponse.Builder builder, UserProfile profile) {
         if (profile.getGender() != null) {
             builder.setGender(profile.getGender().name());

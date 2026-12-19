@@ -81,4 +81,14 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
 
     @Query("SELECT u.userId as userId, u.firstName as firstName, u.lastName as lastName FROM UserProfile u WHERE u.userId IN :userIds")
     List<UserIdNameProjection> findNamesByUserIds(@Param("userIds") List<Long> userIds);
+
+    /** Folded (Azerbaijani-safe) prefix match on first name, last name or "first last"; :query must be folded and LIKE-escaped. */
+    @Query(value = """
+        SELECT user_id FROM user_profiles
+        WHERE translate(lower(first_name), 'ıəöüşçğİ', 'ieouscgi') LIKE :query || '%' ESCAPE '\\'
+           OR translate(lower(last_name), 'ıəöüşçğİ', 'ieouscgi') LIKE :query || '%' ESCAPE '\\'
+           OR translate(lower(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), 'ıəöüşçğİ', 'ieouscgi') LIKE :query || '%' ESCAPE '\\'
+        LIMIT :lim
+        """, nativeQuery = true)
+    List<Long> searchIdsByFoldedName(@Param("query") String query, @Param("lim") int limit);
 }
