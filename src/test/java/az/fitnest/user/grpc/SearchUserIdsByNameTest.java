@@ -37,4 +37,15 @@ class SearchUserIdsByNameTest {
         verifyNoInteractions(repo);
         verify(obs).onNext(SearchUserIdsByNameResponse.getDefaultInstance());
     }
+
+    @Test
+    void oneCharQueryReturnsEmptyWithoutQuerying() {
+        var repo = mock(UserProfileRepository.class);
+        var svc = new UserServiceImpl();
+        ReflectionTestUtils.setField(svc, "userProfileRepository", repo);
+        @SuppressWarnings("unchecked") StreamObserver<SearchUserIdsByNameResponse> obs = mock(StreamObserver.class);
+        svc.searchUserIdsByName(SearchUserIdsByNameRequest.newBuilder().setQuery(" a ").build(), obs);
+        verifyNoInteractions(repo);
+        verify(obs).onNext(SearchUserIdsByNameResponse.getDefaultInstance());
+    }
 }

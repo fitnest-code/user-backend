@@ -91,11 +91,12 @@ public class UserServiceImpl extends UserServiceGrpc.UserServiceImplBase {
     }
 
     /** Ids only (no PII). Name text is folded here so callers send raw input. */
+    // shortcut: no caller auth on gRPC (platform-wide gap, tracked); ids only, min 2 chars, max 500
     @Override
     public void searchUserIdsByName(SearchUserIdsByNameRequest request, StreamObserver<SearchUserIdsByNameResponse> responseObserver) {
         String q = az.fitnest.user.util.NameFold.normalize(request.getQuery());
         SearchUserIdsByNameResponse.Builder response = SearchUserIdsByNameResponse.newBuilder();
-        if (q != null) {
+        if (q != null && az.fitnest.user.util.NameFold.fold(q).length() >= 2) {
             int limit = request.getLimit() <= 0 ? MAX_BATCH : Math.min(request.getLimit(), MAX_BATCH);
             response.addAllUserIds(userProfileRepository.searchIdsByFoldedName(
                     az.fitnest.user.util.NameFold.escapeLike(az.fitnest.user.util.NameFold.fold(q)), limit));
