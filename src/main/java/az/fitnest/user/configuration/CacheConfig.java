@@ -58,8 +58,16 @@ public class CacheConfig {
                 new org.springframework.cache.caffeine.CaffeineCache("dashboard-v2-summary",
                         Caffeine.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).maximumSize(200).build()),
                 new org.springframework.cache.caffeine.CaffeineCache("dashboard-v2-customers",
-                        Caffeine.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).maximumSize(200).build())
+                        Caffeine.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).maximumSize(200).build()),
+                // Goals (app profile setup, website BMI); evicted by GoalReferenceServiceImpl writes.
+                goalCache("goals-all"), goalCache("goal-by-code"),
+                goalCache("public-goals-all"), goalCache("public-goal-by-code")
         ));
         return manager;
+    }
+
+    private static org.springframework.cache.caffeine.CaffeineCache goalCache(String name) {
+        return new org.springframework.cache.caffeine.CaffeineCache(name,
+                Caffeine.newBuilder().expireAfterWrite(1, TimeUnit.HOURS).maximumSize(500).build());
     }
 }
