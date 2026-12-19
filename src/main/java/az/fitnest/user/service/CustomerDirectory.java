@@ -43,6 +43,14 @@ public class CustomerDirectory {
         return ids().customers();
     }
 
+    /** Customers who signed in but have not finished registration ("Qeydiyyat tamamlanmayıb"). */
+    public Set<Long> pendingRegistrationIds() {
+        Set<Long> customers = customerIds();
+        Set<Long> pending = new HashSet<>(identityGrpcClient.getUserIdsByRoles(List.of(CUSTOMER_ROLE), List.of("PENDING_REGISTRATION")));
+        pending.retainAll(customers);
+        return pending;
+    }
+
     /**
      * Left out of subscription numbers: the team and deleted accounts, whose subscriptions may still run.
      * So the dashboard counts the same people as the customer list.

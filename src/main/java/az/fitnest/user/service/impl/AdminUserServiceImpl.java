@@ -176,9 +176,15 @@ public class AdminUserServiceImpl implements AdminUserService {
 
         // A failed filter lookup must fail the request: carrying on would quietly show every user
         // under a filter the admin believes is applied.
+        // Not a subscription status: an account status kept by identity, so order is not asked for it.
+        if (PENDING_REGISTRATION.equalsIgnoreCase(subscriptionStatus)) {
+            filteredUserIds = new ArrayList<>(customerDirectory.pendingRegistrationIds());
+            subscriptionStatus = null;
+        }
         if (packageId != null || packageDuration != null || subscriptionStatus != null || orderSort != null) {
-            filteredUserIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
-            log.info("Filtered user IDs from order-backend: {}", filteredUserIds.size());
+            List<Long> orderIds = orderGrpcClient.getFilteredUserIds(packageId, packageDuration, subscriptionStatus, orderSort);
+            log.info("Filtered user IDs from order-backend: {}", orderIds.size());
+            filteredUserIds = filteredUserIds == null ? orderIds : intersectKeepingOrder(orderIds, filteredUserIds);
         }
 
         if (roles != null && !roles.isEmpty()) {
@@ -637,6 +643,14 @@ public class AdminUserServiceImpl implements AdminUserService {
             result.addAll(userProfileRepository.findNamesByUserIds(batch));
         }
         return result;
+    }
+
+    private static final String PENDING_REGISTRATION = "PENDING_REGISTRATION";
+
+    /** {@code ordered} filtered to {@code allowed}, keeping its order (order's finish-date sort). */
+    private static List<Long> intersectKeepingOrder(List<Long> ordered, List<Long> allowed) {
+        java.util.Set<Long> keep = new java.util.HashSet<>(allowed);
+        return ordered.stream().filter(keep::contains).toList();
     }
 
     private List<Long> intersect(List<Long> list1, List<Long> list2) {

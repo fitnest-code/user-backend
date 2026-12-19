@@ -43,6 +43,7 @@ class AdminCustomersSummaryServiceTest {
         when(adminUserService.getUserStatistics()).thenReturn(STATS);
         when(customerDirectory.customerIds()).thenReturn(Set.of(1L, 2L));
         when(customerDirectory.notCustomerIds(Set.of(1L, 2L))).thenReturn(Set.of(99L));
+        when(customerDirectory.pendingRegistrationIds()).thenReturn(Set.of(2L));
         List<Double> active = Collections.nCopies(30, 47.0);
         when(siblingClient.fetchSubscriptionSummary(today.minusDays(29), today, Set.of(99L))).thenReturn(
                 new Subscriptions(47, 3, 5, 1, 2, null, List.of(), null, active, 0, List.of(3.0), 0, List.of(5.0),
@@ -59,6 +60,7 @@ class AdminCustomersSummaryServiceTest {
         assertEquals(22, res.finished());
         assertEquals(47, res.active());
         assertEquals(3, res.frozen());
+        assertEquals(1, res.pendingRegistration());
         assertEquals(30, res.trends().total().size());
         assertEquals(176.0, res.trends().total().get(29));
         assertEquals(175.0, res.trends().total().get(28));

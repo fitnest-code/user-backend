@@ -76,6 +76,8 @@ message UserResponse {
 
 message GetUserIdsByRolesRequest {
   repeated string role_names = 1;
+  // Optional: keep only users in these statuses (e.g. PENDING_REGISTRATION). Empty = every status.
+  repeated string statuses = 2;
 }
 
 message GetUserIdsByRolesResponse {

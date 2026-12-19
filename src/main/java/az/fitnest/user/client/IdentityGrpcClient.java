@@ -136,4 +136,13 @@ public class IdentityGrpcClient {
                 .build();
         return withDeadline().getUserIdsByRoles(request).getUserIdsList();
     }
+
+    /** Users with one of the roles whose account is in one of the statuses (e.g. PENDING_REGISTRATION). */
+    public java.util.List<Long> getUserIdsByRoles(java.util.List<String> roleNames, java.util.List<String> statuses) {
+        az.fitnest.user.grpc.GetUserIdsByRolesRequest request = az.fitnest.user.grpc.GetUserIdsByRolesRequest.newBuilder()
+                .addAllRoleNames(roleNames)
+                .addAllStatuses(statuses)
+                .build();
+        return withDeadline().getUserIdsByRoles(request).getUserIdsList();
+    }
 }

@@ -12,6 +12,8 @@ public record CustomersSummaryResponse(
         long finished,
         long active,
         long frozen,
+        /** Customers whose account is still PENDING_REGISTRATION. */
+        long pendingRegistration,
         Trends trends,
         String dateFrom,
         String dateTo

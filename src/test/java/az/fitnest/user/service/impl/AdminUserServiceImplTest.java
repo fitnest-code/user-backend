@@ -62,6 +62,19 @@ class AdminUserServiceImplTest {
     }
 
     @Test
+    void pendingRegistrationFilterListsOnlyThoseCustomersWithoutAskingOrder() {
+        when(customerDirectory.customerIds()).thenReturn(new HashSet<>(List.of(1L, 2L, 3L)));
+        when(customerDirectory.pendingRegistrationIds()).thenReturn(new HashSet<>(List.of(2L)));
+        when(userProfileRepository.findAllByUserIdIn(any(), any())).thenReturn(new PageImpl<>(List.of()));
+
+        var page = service.getAllUsers(PageRequest.of(0, 10), null, null, "PENDING_REGISTRATION", null, null,
+                List.of(CustomerDirectory.CUSTOMER_ROLE), null, null);
+
+        assertThat(page.items()).extracting(AdminUserResponse::id).containsExactly(2L);
+        org.mockito.Mockito.verify(orderGrpcClient, org.mockito.Mockito.never()).getFilteredUserIds(any(), any(), any(), any());
+    }
+
+    @Test
     void hugePageReturnsEmptyPageInsteadOfThrowing() {
         when(customerDirectory.customerIds()).thenReturn(new HashSet<>(List.of(1L, 2L, 3L)));
         when(userProfileRepository.findNamesByUserIds(any())).thenReturn(List.of(name(2L, "Aysel")));

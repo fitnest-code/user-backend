@@ -45,6 +45,7 @@ public class AdminCustomersSummaryService {
         Subscriptions subs;
         RegistrationHistory registrations;
         UserStatisticsResponse stats;
+        long pendingRegistration;
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             // Trend lines are decoration: a failed source leaves its lines empty (Loader returns null).
             var loader = new AdminDashboardV2Service.Loader(
@@ -62,6 +63,7 @@ public class AdminCustomersSummaryService {
             });
             // The counts are the page's main content, so their failure fails the request.
             stats = adminUserService.getUserStatistics();
+            pendingRegistration = customerDirectory.pendingRegistrationIds().size();
             subs = subsCall.join();
             registrations = registrationsCall.join();
         }
@@ -73,6 +75,6 @@ public class AdminCustomersSummaryService {
                 subs == null ? List.of() : subs.frozenSparkline());
         return new CustomersSummaryResponse(stats.totalUsers(), stats.usersWithLast7Days(),
                 stats.finishedSubscriptions(), stats.activeSubscriptions(), stats.frozenSubscriptions(),
-                trends, from.toString(), to.toString());
+                pendingRegistration, trends, from.toString(), to.toString());
     }
 }
