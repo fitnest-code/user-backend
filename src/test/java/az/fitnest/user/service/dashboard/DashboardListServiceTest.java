@@ -1,6 +1,7 @@
 package az.fitnest.user.service.dashboard;
 
 import az.fitnest.user.client.dashboard.DashboardSiblingClient;
+import az.fitnest.user.client.dashboard.DashboardSources.CampaignName;
 import az.fitnest.user.client.dashboard.DashboardSources.GymEntry;
 import az.fitnest.user.client.dashboard.DashboardSources.Income;
 import az.fitnest.user.client.dashboard.DashboardSources.PackageCard;
@@ -86,6 +87,7 @@ class DashboardListServiceTest {
 
     @Test
     void paymentListAddsUpToTheIncomeCard() {
+        when(siblingClient.fetchCampaignNames()).thenReturn(List.of(new CampaignName("c-1", "Həmrəylik kampaniyası")));
         var page = service.payments(FROM, TO, new PaymentFilter(null, null, null, null, null), null, 0, 20);
 
         assertEquals(new DashboardPaymentRow.Summary(2, 100, 40, 60, 300), page.summary());
@@ -94,6 +96,10 @@ class DashboardListServiceTest {
         assertEquals("Epoint + FitCoin", card.paymentMethod());
         assertEquals("Kampaniya qiyməti, 20 FitCoin", card.discountNote());
         assertEquals("Gold", card.packageName());
+        assertEquals("Həmrəylik kampaniyası", card.campaignName());
+        assertEquals(20, card.coinsUsed());
+        assertEquals("PAYMENT", card.paymentType());
+        assertNull(page.content().get(0).campaignName());
         assertEquals("köçürmə gözlənilir", page.content().get(0).discountNote());
     }
 
@@ -185,7 +191,8 @@ class DashboardListServiceTest {
 
     private static PaymentRecord payment(long id, String orderId, long userId, LocalDateTime paidAt, String provider,
                                          double amount, double coins, boolean campaign, boolean pending) {
-        return new PaymentRecord(id, orderId, paidAt, userId, 3L, 5L, provider, amount, coins, campaign, pending);
+        return new PaymentRecord(id, orderId, paidAt, userId, 3L, 5L, provider, amount, coins, campaign, pending,
+                campaign ? "c-1" : null, "PAYMENT");
     }
 
     private static RefundRecord refund(long id, double amount, String type, String status, PaymentRecord payment) {

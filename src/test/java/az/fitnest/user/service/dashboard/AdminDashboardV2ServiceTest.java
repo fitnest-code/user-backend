@@ -243,6 +243,6 @@ class AdminDashboardV2ServiceTest {
     }
 
     private static PaymentRecord payment(Long userId, LocalDate day) {
-        return new PaymentRecord(1L, "o", day.atTime(12, 0), userId, 1L, 1L, "EPOINT", 10, 0, false, false);
+        return new PaymentRecord(1L, "o", day.atTime(12, 0), userId, 1L, 1L, "EPOINT", 10, 0, false, false, null, null);
     }
 }

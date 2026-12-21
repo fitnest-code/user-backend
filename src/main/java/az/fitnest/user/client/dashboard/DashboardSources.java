@@ -19,7 +19,11 @@ public final class DashboardSources {
     /** Dates in all records are Baku local time. */
     public record PaymentRecord(Long paymentId, String orderId, LocalDateTime paidAt, Long userId, Long packageId,
                                 Long optionId, String provider, double amount, double coinsUsed, boolean campaign,
-                                boolean transferPending) {}
+                                boolean transferPending,
+                                /** Null from a payment-backend older than these two fields. */
+                                String campaignId, String paymentType) {}
+
+    public record CampaignName(String campaignId, String name) {}
 
     public record RefundRecord(Long refundId, LocalDateTime initiatedAt, LocalDateTime bankConfirmedAt, double amount,
                                String type, String bankStatus, Long initiatedBy, boolean fitcoinReversed,

@@ -1,5 +1,6 @@
 package az.fitnest.user.client.dashboard;
 
+import az.fitnest.user.client.dashboard.DashboardSources.CampaignName;
 import az.fitnest.user.client.dashboard.DashboardSources.GymEntry;
 import az.fitnest.user.client.dashboard.DashboardSources.HomeGymCount;
 import az.fitnest.user.client.dashboard.DashboardSources.Income;
@@ -101,6 +102,16 @@ public class DashboardSiblingClient {
 
     public List<PlanOption> fetchPlanOptions() {
         return List.of(get(orderDashboardRestClient, "subscriptions/plan-options", PlanOption[].class));
+    }
+
+    /** Empty when order-backend cannot answer (or predates this call): the list then says only "Kampaniya". */
+    public List<CampaignName> fetchCampaignNames() {
+        try {
+            return List.of(get(orderDashboardRestClient, "pricing-campaigns/names", CampaignName[].class));
+        } catch (Exception e) {
+            log.warn("Dashboard campaign names call failed: {}", e.getMessage());
+            return List.of();
+        }
     }
 
     public List<HomeGymCount> fetchHomeGymCounts(Set<Long> excluded) {

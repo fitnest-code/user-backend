@@ -1,6 +1,7 @@
 package az.fitnest.user.service.dashboard;
 
 import az.fitnest.user.client.dashboard.DashboardSiblingClient;
+import az.fitnest.user.client.dashboard.DashboardSources.CampaignName;
 import az.fitnest.user.client.dashboard.DashboardSources.GymEntry;
 import az.fitnest.user.client.dashboard.DashboardSources.PaymentRecord;
 import az.fitnest.user.client.dashboard.DashboardSources.PlanOption;
@@ -86,10 +87,11 @@ public class DashboardListService {
     public String paymentsCsv(LocalDate from, LocalDate to, PaymentFilter filter, String sort) {
         return Csv.of(
                 List.of("Ödəniş ID", "Tarix", "Müştəri ID", "Ad", "Telefon", "Paket", "Müddət (ay)", "Ödəniş üsulu",
-                        "Məbləğ", "Qeyd"),
+                        "Məbləğ", "FitCoin", "Kampaniya", "Qeyd"),
                 findPayments(from, to, filter, sort).rows.stream().map(p -> Csv.row(
                         p.paymentId(), p.paidAt(), p.userId(), p.fullName(), p.phone(), p.packageName(),
-                        p.durationMonths(), p.paymentMethod(), p.amount(), p.discountNote())));
+                        p.durationMonths(), p.paymentMethod(), p.amount(), p.coinsUsed() > 0 ? p.coinsUsed() : null,
+                        p.campaignName(), p.discountNote())));
     }
 
     private record Payments(List<DashboardPaymentRow> rows, DashboardPaymentRow.Summary summary) {}
@@ -103,8 +105,9 @@ public class DashboardListService {
                 .map(PaymentRecord::userId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, Person> persons = people.find(userIds);
         Map<Long, String> platforms = isBlank(filter.platform) ? Map.of() : people.platforms(userIds);
+        Map<String, String> campaigns = payments.stream().anyMatch(PaymentRecord::campaign) ? campaignNames() : Map.of();
         Function<PaymentRecord, DashboardPaymentRow> toRow = payment ->
-                paymentRow(payment, persons.getOrDefault(payment.userId(), Person.UNKNOWN), plans);
+                paymentRow(payment, persons.getOrDefault(payment.userId(), Person.UNKNOWN), plans, campaigns);
 
         List<DashboardPaymentRow> rows = payments.stream().map(toRow)
                 .filter(row -> matches(row, filter, platforms))
@@ -134,7 +137,8 @@ public class DashboardListService {
                 "amount", Comparator.comparing(DashboardPaymentRow::amount)), "paidAt_desc");
     }
 
-    private static DashboardPaymentRow paymentRow(PaymentRecord payment, Person person, Map<Long, PlanOption> plans) {
+    private static DashboardPaymentRow paymentRow(PaymentRecord payment, Person person, Map<Long, PlanOption> plans,
+                                                  Map<String, String> campaigns) {
         PlanOption plan = plans.get(payment.optionId());
         List<String> notes = new ArrayList<>();
         if (payment.campaign()) {
@@ -149,7 +153,17 @@ public class DashboardListService {
         return new DashboardPaymentRow(payment.paymentId(), payment.paidAt(), payment.userId(), person.fullName(),
                 person.phone(), payment.packageId(), plan == null ? null : plan.packageName(),
                 plan == null ? null : plan.durationMonths(), payment.provider(), methodName(payment), payment.amount(),
-                notes.isEmpty() ? null : String.join(", ", notes), payment.transferPending(), "SUCCESS");
+                notes.isEmpty() ? null : String.join(", ", notes), payment.transferPending(), "SUCCESS",
+                payment.coinsUsed(), campaignName(payment, campaigns), payment.paymentType());
+    }
+
+    /** The campaign's name; "Kampaniya" when its id is unknown or not sent. */
+    private static String campaignName(PaymentRecord payment, Map<String, String> campaigns) {
+        if (!payment.campaign()) {
+            return null;
+        }
+        String name = payment.campaignId() == null ? null : campaigns.get(payment.campaignId());
+        return name == null ? "Kampaniya" : name;
     }
 
     private static String methodName(PaymentRecord payment) {
@@ -233,7 +247,7 @@ public class DashboardListService {
             RefundDetail detail, Map<Long, Person> persons, Map<Long, PlanOption> plans) {
         RefundRecord refund = detail.refund;
         DashboardPaymentRow payment = paymentRow(refund.payment(),
-                persons.getOrDefault(refund.payment().userId(), Person.UNKNOWN), plans);
+                persons.getOrDefault(refund.payment().userId(), Person.UNKNOWN), plans, Map.of());
         Person admin = persons.get(refund.initiatedBy());
         Long days = detail.subscription == null ? null
                 : Math.max(0, ChronoUnit.DAYS.between(detail.subscription.startAt(), refund.initiatedAt()));
@@ -415,6 +429,12 @@ public class DashboardListService {
     private static List<GymEntry> between(List<GymEntry> entries, LocalDateTime from, LocalDateTime to) {
         return entries == null ? List.of() : entries.stream()
                 .filter(entry -> !entry.scannedAt().isBefore(from) && !entry.scannedAt().isAfter(to)).toList();
+    }
+
+    private Map<String, String> campaignNames() {
+        return siblingClient.fetchCampaignNames().stream()
+                .filter(campaign -> campaign.campaignId() != null && campaign.name() != null)
+                .collect(Collectors.toMap(CampaignName::campaignId, CampaignName::name, (a, b) -> a));
     }
 
     private Map<Long, PlanOption> planOptions() {

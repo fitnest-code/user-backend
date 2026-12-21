@@ -17,10 +17,16 @@ public record DashboardPaymentRow(
         String paymentMethod,
         /** What the bank took, after all discounts. */
         double amount,
-        /** Campaign, FitCoin and instalment transfer remarks, or null. */
+        /** Campaign, FitCoin and instalment transfer remarks, or null. Kept for the CSV and older admins. */
         String discountNote,
         boolean transferPending,
-        String status
+        String status,
+        /** FitCoins spent on this payment, 0 when none. */
+        double coinsUsed,
+        /** The pricing campaign the price came from, or null. */
+        String campaignName,
+        /** How it was paid within the provider, for example GOOGLE_PAY; null when unknown. */
+        String paymentType
 ) {
     public record Summary(
             long count,
