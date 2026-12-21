@@ -116,6 +116,28 @@ class DashboardListServiceTest {
     }
 
     @Test
+    void searchFindsPhonesTypedAnyWayAndAzerbaijaniI() {
+        // Stored as 0552223344: international and spaced forms find it too.
+        for (String typed : List.of("+994 55 222 33 44", "055 222 33 44", "552223344")) {
+            var found = service.payments(FROM, TO, new PaymentFilter(null, null, null, null, typed), null, 0, 20);
+            assertEquals(List.of(12L), found.content().stream().map(DashboardPaymentRow::paymentId).toList(), typed);
+        }
+        assertTrue(DashboardListService.fold("İlkin Işıqlı").contains(DashboardListService.fold("ilkin")));
+        assertTrue(DashboardListService.fold("İlkin Işıqlı").contains(DashboardListService.fold("ISIQLI")));
+        assertTrue(DashboardListService.fold("Aysel Məmmədova").contains(DashboardListService.fold("MƏMMƏD")));
+        assertTrue(DashboardListService.fold("Aysel Məmmədova").contains(DashboardListService.fold("memmedova")));
+    }
+
+    @Test
+    void platformFilterUsesTheCustomersDevice() {
+        when(people.platforms(any())).thenReturn(new java.util.HashMap<>(Map.of(1L, "iOS", 2L, "Android")));
+        var ios = service.payments(FROM, TO, new PaymentFilter(null, null, null, "iOS", null), null, 0, 20);
+        assertEquals(List.of(11L), ios.content().stream().map(DashboardPaymentRow::paymentId).toList());
+        var android = service.payments(FROM, TO, new PaymentFilter(null, null, null, "Android", null), null, 0, 20);
+        assertEquals(List.of(12L), android.content().stream().map(DashboardPaymentRow::paymentId).toList());
+    }
+
+    @Test
     void paymentFiltersAlsoLimitTheRefunds() {
         var byName = service.payments(FROM, TO, new PaymentFilter(null, null, null, null, "evil"), "amount_asc", 0, 20);
         var byNameSummary = byName.summary();

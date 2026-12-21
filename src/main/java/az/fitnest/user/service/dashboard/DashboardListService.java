@@ -27,7 +27,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -481,9 +483,20 @@ public class DashboardListService {
         if (isBlank(text)) {
             return true;
         }
-        String wanted = text.trim().toLowerCase();
+        String wanted = fold(text);
+        // A phone typed any way ("055 500 12 34", "+994 55 500...") matches on its national digits (+994 or the local 0 dropped).
+        String digits = text.replaceAll("[\\s+()-]", "").matches("\\d{3,}")
+                ? text.replaceAll("\\D", "").replaceFirst("^(994|0)", "") : null;
         return Stream.of(values).anyMatch(value -> value instanceof Long id
-                ? id.toString().equals(wanted) : value != null && value.toString().toLowerCase().contains(wanted));
+                ? id.toString().equals(wanted)
+                : value != null && (fold(value.toString()).contains(wanted)
+                        || digits != null && value.toString().replaceAll("\\D", "").contains(digits)));
+    }
+
+    /** Lower case without Azerbaijani marks (İ/ı→i, ş→s, ə→e...), so "ilkin" finds "İlkin", "isiqli" "Işıqlı". */
+    static String fold(String value) {
+        return Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replace('ı', 'i').replace('ə', 'e');
     }
 
     private static boolean isBlank(String value) {
