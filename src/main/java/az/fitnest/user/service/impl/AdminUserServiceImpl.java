@@ -444,6 +444,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     final String currentPhone = identityUser != null ? identityUser.getMobile() : "";
                     final String currentEmail = profile.getEmail() != null ? profile.getEmail() : (identityUser != null ? identityUser.getEmail() : "");
 
+                    // Rows tied to this user beat rows that only share a phone or email; across a user's gyms "Super admin" wins.
                     az.fitnest.catalog.grpc.GymAdminDetail gymAdmin = gymAdminsList.stream()
                             .filter(admin -> {
                                 if (admin.getUserId() > 0 && admin.getUserId() == currentUserId) {
@@ -457,7 +458,9 @@ public class AdminUserServiceImpl implements AdminUserService {
                                 }
                                 return false;
                             })
-                            .findFirst()
+                            .min(java.util.Comparator
+                                    .comparing((az.fitnest.catalog.grpc.GymAdminDetail admin) -> admin.getUserId() != currentUserId)
+                                    .thenComparing(admin -> !"Super admin".equalsIgnoreCase(admin.getRole().trim())))
                             .orElse(null);
 
                     if (gymAdmin != null) {
