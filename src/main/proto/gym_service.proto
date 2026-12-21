@@ -255,4 +255,5 @@ message GymAdminDetail {
   string role = 3;
   string phone_number = 4;
   string email = 5;
+  int64 gym_id = 6;
 }

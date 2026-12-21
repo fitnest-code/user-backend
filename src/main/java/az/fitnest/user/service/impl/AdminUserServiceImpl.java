@@ -440,6 +440,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                                      (profile.getLastName() != null ? " " + profile.getLastName() : "");
 
                     String gymName = null;
+                    Long gymId = null;
                     final Long currentUserId = profile.getUserId();
                     final String currentPhone = identityUser != null ? identityUser.getMobile() : "";
                     final String currentEmail = profile.getEmail() != null ? profile.getEmail() : (identityUser != null ? identityUser.getEmail() : "");
@@ -465,6 +466,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
                     if (gymAdmin != null) {
                         gymName = gymAdmin.getGymName();
+                        gymId = gymAdmin.getGymId() > 0 ? gymAdmin.getGymId() : null;
                         String gymRole = gymAdmin.getRole();
                         if ("Super admin".equalsIgnoreCase(gymRole)) {
                             role = "ROLE_GYM_SUPER_ADMIN";
@@ -482,6 +484,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                             subscriptionStatus,
                             role,
                             gymName,
+                            gymId,
                             resolvePaymentMethod(sub, detectedPaymentMethods.get(profile.getUserId()))
                     );
                 })
