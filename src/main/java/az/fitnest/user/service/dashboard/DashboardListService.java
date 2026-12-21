@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -113,14 +114,45 @@ public class DashboardListService {
                 .filter(row -> matches(row, filter, platforms))
                 .sorted(paymentOrder(sort))
                 .toList();
-        double refunded = refunds.stream()
+        List<RefundRecord> confirmed = refunds.stream()
                 .filter(refund -> "SUCCESS".equals(refund.bankStatus()))
                 .filter(refund -> matches(toRow.apply(refund.payment()), filter, platforms))
-                .mapToDouble(RefundRecord::amount).sum();
+                .toList();
+        double refunded = confirmed.stream().mapToDouble(RefundRecord::amount).sum();
         double paid = rows.stream().filter(row -> !row.transferPending()).mapToDouble(DashboardPaymentRow::amount).sum();
         double pending = rows.stream().filter(DashboardPaymentRow::transferPending)
                 .mapToDouble(DashboardPaymentRow::amount).sum();
-        return new Payments(rows, new DashboardPaymentRow.Summary(rows.size(), paid, refunded, paid - refunded, pending));
+
+        List<Double> count = perDay(from, to, rows, row -> row.paidAt().toLocalDate(), row -> 1.0);
+        List<Double> paidByDay = perDay(from, to, rows.stream().filter(row -> !row.transferPending()).toList(),
+                row -> row.paidAt().toLocalDate(), DashboardPaymentRow::amount);
+        List<Double> refundByDay = perDay(from, to, confirmed, DashboardListService::refundDay, RefundRecord::amount);
+        List<Double> pendingByDay = perDay(from, to, rows.stream().filter(DashboardPaymentRow::transferPending).toList(),
+                row -> row.paidAt().toLocalDate(), DashboardPaymentRow::amount);
+        List<Double> netByDay = new ArrayList<>();
+        for (int i = 0; i < paidByDay.size(); i++) {
+            netByDay.add(paidByDay.get(i) - refundByDay.get(i));
+        }
+        return new Payments(rows, new DashboardPaymentRow.Summary(rows.size(), paid, refunded, paid - refunded, pending,
+                count, paidByDay, refundByDay, netByDay, pendingByDay, to));
+    }
+
+    /** The day a refund counts on: the bank's confirmation, or its start until then (as the income card). */
+    private static LocalDate refundDay(RefundRecord refund) {
+        return (refund.bankConfirmedAt() != null ? refund.bankConfirmedAt() : refund.initiatedAt()).toLocalDate();
+    }
+
+    /** The sum of {@code value} per day from {@code from} to {@code to}; items outside the period are left out. */
+    private static <T> List<Double> perDay(LocalDate from, LocalDate to, List<T> items,
+                                           Function<T, LocalDate> day, ToDoubleFunction<T> value) {
+        Map<LocalDate, Double> byDay = new LinkedHashMap<>();
+        for (T item : items) {
+            LocalDate d = day.apply(item);
+            if (d != null && !d.isBefore(from) && !d.isAfter(to)) {
+                byDay.merge(d, value.applyAsDouble(item), Double::sum);
+            }
+        }
+        return from.datesUntil(to.plusDays(1)).map(d -> byDay.getOrDefault(d, 0.0)).toList();
     }
 
     private static boolean matches(DashboardPaymentRow row, PaymentFilter filter, Map<Long, String> platforms) {

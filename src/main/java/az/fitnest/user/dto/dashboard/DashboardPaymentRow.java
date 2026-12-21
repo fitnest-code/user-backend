@@ -1,6 +1,8 @@
 package az.fitnest.user.dto.dashboard;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** Dates are Baku local time. */
 public record DashboardPaymentRow(
@@ -35,6 +37,14 @@ public record DashboardPaymentRow(
             /** Equals the income card when nothing but the period is filtered. */
             double netRevenue,
             /** Not part of the net revenue. */
-            double pendingBnplAmount
+            double pendingBnplAmount,
+            /** One value per day of the period, oldest first; the cards' trend lines. */
+            List<Double> countSparkline,
+            List<Double> paidSparkline,
+            List<Double> refundSparkline,
+            List<Double> netSparkline,
+            List<Double> pendingSparkline,
+            /** The period's last day, which the sparklines end on. */
+            LocalDate dateTo
     ) {}
 }

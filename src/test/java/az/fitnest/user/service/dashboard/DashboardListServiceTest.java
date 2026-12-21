@@ -90,7 +90,19 @@ class DashboardListServiceTest {
         when(siblingClient.fetchCampaignNames()).thenReturn(List.of(new CampaignName("c-1", "Həmrəylik kampaniyası")));
         var page = service.payments(FROM, TO, new PaymentFilter(null, null, null, null, null), null, 0, 20);
 
-        assertEquals(new DashboardPaymentRow.Summary(2, 100, 40, 60, 300), page.summary());
+        var summary = page.summary();
+        assertEquals(List.of(2L, 100.0, 40.0, 60.0, 300.0), List.of(summary.count(), summary.paidAmount(),
+                summary.refundAmount(), summary.netRevenue(), summary.pendingBnplAmount()));
+        // 30 days ending today: the card 10 days ago, the instalment 3 days ago, the refund 2 days ago.
+        assertEquals(TO, summary.dateTo());
+        assertEquals(30, summary.netSparkline().size());
+        assertEquals(1.0, summary.countSparkline().get(19));
+        assertEquals(100.0, summary.paidSparkline().get(19));
+        assertEquals(300.0, summary.pendingSparkline().get(26));
+        assertEquals(0.0, summary.paidSparkline().get(26));
+        assertEquals(40.0, summary.refundSparkline().get(27));
+        assertEquals(-40.0, summary.netSparkline().get(27));
+        assertEquals(60.0, summary.netSparkline().stream().mapToDouble(Double::doubleValue).sum());
         assertEquals(List.of(12L, 11L), page.content().stream().map(DashboardPaymentRow::paymentId).toList());
         DashboardPaymentRow card = page.content().get(1);
         assertEquals("Epoint + FitCoin", card.paymentMethod());
@@ -106,7 +118,9 @@ class DashboardListServiceTest {
     @Test
     void paymentFiltersAlsoLimitTheRefunds() {
         var byName = service.payments(FROM, TO, new PaymentFilter(null, null, null, null, "evil"), "amount_asc", 0, 20);
-        assertEquals(new DashboardPaymentRow.Summary(1, 0, 0, 0, 300), byName.summary());
+        var byNameSummary = byName.summary();
+        assertEquals(List.of(1L, 0.0, 0.0, 0.0, 300.0), List.of(byNameSummary.count(), byNameSummary.paidAmount(),
+                byNameSummary.refundAmount(), byNameSummary.netRevenue(), byNameSummary.pendingBnplAmount()));
 
         var byProvider = service.payments(
                 FROM, TO, new PaymentFilter(List.of("EPOINT"), List.of(3L), List.of(3), null, null), null, 5, 20);
