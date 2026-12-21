@@ -152,7 +152,9 @@ class DashboardListServiceTest {
 
     @Test
     void exportNeverRunsANameAsAFormula() {
-        String csv = service.paymentsCsv(FROM, TO, new PaymentFilter(null, null, null, null, null), null);
+        String csv = service.paymentsCsv(FROM, TO, new PaymentFilter(null, null, null, null, null), null, null);
+        String ticked = service.paymentsCsv(FROM, TO, new PaymentFilter(null, null, null, null, null), null, List.of(11L));
+        assertEquals(2, ticked.strip().split("\n").length, "header and the one ticked payment");
 
         assertTrue(csv.contains("\"'=Evil\""), csv);
         assertEquals(4, csv.split("\r\n", -1).length);

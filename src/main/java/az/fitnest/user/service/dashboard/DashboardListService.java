@@ -87,11 +87,13 @@ public class DashboardListService {
         return DashboardPage.of(found.rows, page, size, found.summary);
     }
 
-    public String paymentsCsv(LocalDate from, LocalDate to, PaymentFilter filter, String sort) {
+    /** {@code ids}: only these payments (the rows ticked in the admin); null or empty for every match. */
+    public String paymentsCsv(LocalDate from, LocalDate to, PaymentFilter filter, String sort, Collection<Long> ids) {
         return Csv.of(
                 List.of("Ödəniş ID", "Tarix", "Müştəri ID", "Ad", "Telefon", "Paket", "Müddət (ay)", "Ödəniş üsulu",
                         "Məbləğ", "FitCoin", "Kampaniya", "Qeyd"),
-                findPayments(from, to, filter, sort).rows.stream().map(p -> Csv.row(
+                findPayments(from, to, filter, sort).rows.stream()
+                        .filter(p -> ids == null || ids.isEmpty() || ids.contains(p.paymentId())).map(p -> Csv.row(
                         p.paymentId(), p.paidAt(), p.userId(), p.fullName(), p.phone(), p.packageName(),
                         p.durationMonths(), p.paymentMethod(), p.amount(), p.coinsUsed() > 0 ? p.coinsUsed() : null,
                         p.campaignName(), p.discountNote())));
@@ -221,9 +223,12 @@ public class DashboardListService {
         return DashboardPage.of(rows, page, size, refundSummary(rows, anyStatus, paid));
     }
 
-    public String refundsCsv(LocalDate from, LocalDate to, RefundFilter filter, String sort) {
+    /** {@code ids}: only these refunds (the rows ticked in the admin); null or empty for every match. */
+    public String refundsCsv(LocalDate from, LocalDate to, RefundFilter filter, String sort, Collection<Long> ids) {
         List<DashboardRefundRow> rows = withStatus(refundRows(from, to, customerDirectory.teamIds()), filter).stream()
-                .filter(row -> matches(row, filter)).sorted(refundOrder(sort)).toList();
+                .filter(row -> matches(row, filter))
+                .filter(row -> ids == null || ids.isEmpty() || ids.contains(row.refundId()))
+                .sorted(refundOrder(sort)).toList();
         return Csv.of(
                 List.of("Refund ID", "Başladılıb", "Bank təsdiqi", "Ödəniş ID", "Alış tarixi", "Müştəri ID", "Ad",
                         "Telefon", "Paket", "Müddət (ay)", "Ödəniş üsulu", "Ödəniş məbləği", "Qaytarılan", "Növ",

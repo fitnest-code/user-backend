@@ -128,10 +128,11 @@ public class AdminDashboardV2Controller {
             @RequestParam(required = false) List<Integer> durations,
             @RequestParam(required = false) String platform,
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String sort) {
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) List<Long> ids) {
         DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
         return csv("payments", range, dashboardListService.paymentsCsv(range.from(), range.to(),
-                new PaymentFilter(paymentProviders, packageIds, durations, platform, q), sort));
+                new PaymentFilter(paymentProviders, packageIds, durations, platform, q), sort, ids));
     }
 
     @Operation(summary = "Refunds, read only",
@@ -170,10 +171,11 @@ public class AdminDashboardV2Controller {
             @RequestParam(required = false) List<Long> adminUserIds,
             @RequestParam(defaultValue = "false") boolean onlyAfterVisits,
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String sort) {
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) List<Long> ids) {
         DashboardRange range = DashboardRange.of(datePreset, dateFrom, dateTo);
         return csv("refunds", range, dashboardListService.refundsCsv(range.from(), range.to(), new RefundFilter(
-                bankStatus, types, paymentProviders, packageIds, adminUserIds, onlyAfterVisits, q), sort));
+                bankStatus, types, paymentProviders, packageIds, adminUserIds, onlyAfterVisits, q), sort, ids));
     }
 
     private static ResponseEntity<String> csv(String name, DashboardRange range, String content) {
