@@ -19,6 +19,7 @@ public class UserEventListener {
     private final az.fitnest.user.repository.UserProfileRepository userProfileRepository;
     private final az.fitnest.user.repository.UserLocationRepository userLocationRepository;
     private final az.fitnest.user.repository.RecentSearchRepository recentSearchRepository;
+    private final az.fitnest.user.service.FileStorageService fileStorageService;
 
     @KafkaListener(topics = "user-events", groupId = "user-backend")
     @org.springframework.transaction.annotation.Transactional
@@ -38,6 +39,8 @@ public class UserEventListener {
                     
                     recentSearchRepository.deleteByUserId(userId);
                     userLocationRepository.deleteById(userId);
+                    userProfileRepository.findById(userId)
+                            .ifPresent(profile -> fileStorageService.deleteFile(profile.getProfileImageUrl()));
                     userProfileRepository.deleteById(userId);
                     
                     evictCaches(userId);
