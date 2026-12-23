@@ -80,7 +80,11 @@ public class UserProfileServiceImpl extends UserProfileServiceGrpc.UserProfileSe
 
     @Override
     public void getUserByEmail(UserByEmailRequest request, StreamObserver<UserProfileDetailsResponse> responseObserver) {
-        UserProfile profile = userProfileRepository.findFirstByEmailIgnoreCaseOrderByUserId(request.getEmail().trim()).orElse(null);
+        String email = normalizeEmail(request.getEmail());
+        // The match decides which account a Google/Apple login opens, so it is checked again here.
+        UserProfile profile = userProfileRepository.findOldestByNormalizedEmail(email)
+                .filter(found -> normalizeEmail(found.getEmail()).equals(email))
+                .orElse(null);
         if (profile == null) {
             responseObserver.onError(Status.NOT_FOUND.withDescription("User not found by email: " + request.getEmail()).asRuntimeException());
             return;
@@ -112,11 +116,17 @@ public class UserProfileServiceImpl extends UserProfileServiceGrpc.UserProfileSe
             profile.setLastName(request.getLastName());
         }
         if (request.getEmail() != null && !request.getEmail().isEmpty()) {
-            profile.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
+            profile.setEmail(normalizeEmail(request.getEmail()));
         }
 
         userProfileRepository.save(profile);
         responseObserver.onNext(UserProfileDetailsStatus.newBuilder().setSuccess(true).build());
         responseObserver.onCompleted();
+    }
+
+    /** Only plain-ASCII addresses change case: some foreign letters turn into ASCII ones, i.e. into another address. */
+    private static String normalizeEmail(String email) {
+        String trimmed = email.trim();
+        return trimmed.chars().allMatch(c -> c < 128) ? trimmed.toLowerCase(Locale.ROOT) : trimmed;
     }
 }

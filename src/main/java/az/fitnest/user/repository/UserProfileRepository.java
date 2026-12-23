@@ -13,8 +13,12 @@ import java.util.Optional;
 
 @Repository
 public interface UserProfileRepository extends JpaRepository<UserProfile, Long> {
-    /** Oldest first: a second profile with the same e-mail is a leftover of a login that failed midway. */
-    Optional<UserProfile> findFirstByEmailIgnoreCaseOrderByUserId(String email);
+    /**
+     * Oldest first: a second profile with the same e-mail is a leftover of a login that failed midway.
+     * LOWER, not IgnoreCase: that compares with UPPER, where "ı" and "i" are the same letter.
+     */
+    @Query("SELECT u FROM UserProfile u WHERE LOWER(u.email) = :email ORDER BY u.userId LIMIT 1")
+    Optional<UserProfile> findOldestByNormalizedEmail(@Param("email") String email);
     boolean existsByProfileImageUrlAndUserIdNot(String profileImageUrl, Long userId);
     Page<UserProfile> findAllByUserIdIn(List<Long> userIds, Pageable pageable);
 
