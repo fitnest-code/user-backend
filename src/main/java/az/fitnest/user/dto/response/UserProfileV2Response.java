@@ -20,6 +20,7 @@ public record UserProfileV2Response(
     @JsonProperty("notifications_enabled") Boolean notificationsEnabled,
     @JsonProperty("has_local_password") Boolean hasLocalPassword,
     @JsonProperty("is_eligible_to_have_local_password") Boolean isEligibleToHaveLocalPassword,
+    @JsonProperty("email_changeable") Boolean emailChangeable,
     @JsonProperty("coin_balance") BigDecimal coinBalance,
     @JsonProperty("coin_azn_equivalent") BigDecimal coinAznEquivalent,
     @JsonProperty("coin_validity_date") String coinValidityDate
@@ -44,6 +45,7 @@ public record UserProfileV2Response(
                 .notificationsEnabled(profile.notificationsEnabled())
                 .hasLocalPassword(profile.hasLocalPassword())
                 .isEligibleToHaveLocalPassword(profile.isEligibleToHaveLocalPassword())
+                .emailChangeable(profile.emailChangeable())
                 .coinBalance(coinBalance != null ? coinBalance : BigDecimal.ZERO)
                 .coinAznEquivalent(coinAznEquivalent != null ? coinAznEquivalent : BigDecimal.ZERO)
                 .coinValidityDate(coinValidityDate != null ? coinValidityDate.format(VALIDITY_DATE_FORMAT) : null)

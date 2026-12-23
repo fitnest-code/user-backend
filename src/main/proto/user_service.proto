@@ -72,6 +72,8 @@ message UserResponse {
   string session_status = 13;
   bool has_local_password = 14;
   string role = 15;
+  // Linked to Google/Apple. Filled only by GetUserById and UpdateUserProfile.
+  bool has_social_login = 16;
 }
 
 message GetUserIdsByRolesRequest {

@@ -13,18 +13,22 @@ public final class UserProfileMapper {
     public static UserProfileResponse toUserProfileResponse(IdentityUserResponse userResponse, UserProfile profile, String profileImageUrl, String currentSubscription, String subscriptionStatus, Boolean notificationsEnabled) {
         if (userResponse == null || profile == null) return null;
         boolean isEligible = userResponse.mobile() != null && !userResponse.mobile().trim().isEmpty();
+        String email = profile.getEmail() != null ? profile.getEmail() : "";
+        // Same rule as identity's change-email: a Google/Apple account may only add a missing e-mail.
+        boolean emailChangeable = email.isBlank() || !Boolean.TRUE.equals(userResponse.hasSocialLogin());
         return UserProfileResponse.builder()
                 .userId(userResponse.userId())
                 .firstName(profile.getFirstName() != null ? profile.getFirstName() : "")
                 .lastName(profile.getLastName() != null ? profile.getLastName() : "")
                 .mobile(userResponse.mobile())
-                .email(profile.getEmail() != null ? profile.getEmail() : "")
+                .email(email)
                 .profileImageUrl(profileImageUrl)
                 .currentSubscription(currentSubscription)
                 .subscriptionStatus(subscriptionStatus)
                 .notificationsEnabled(notificationsEnabled)
                 .hasLocalPassword(userResponse.hasLocalPassword())
                 .isEligibleToHaveLocalPassword(isEligible)
+                .emailChangeable(emailChangeable)
                 .build();
     }
 

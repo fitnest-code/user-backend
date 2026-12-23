@@ -15,5 +15,6 @@ public record IdentityUserResponse(
     @JsonProperty("profile_image_url") String profileImageUrl,
     @JsonProperty("setup_required") Boolean setupRequired,
     @JsonProperty("created_at") String createdAt,
-    @JsonProperty("has_local_password") Boolean hasLocalPassword
+    @JsonProperty("has_local_password") Boolean hasLocalPassword,
+    @JsonProperty("has_social_login") Boolean hasSocialLogin
 ) implements Serializable {}

@@ -58,6 +58,7 @@ public class CachedIdentityGrpcClient {
                 .setupRequired(r.getSetupRequired())
                 .createdAt(r.getCreatedAt())
                 .hasLocalPassword(r.getHasLocalPassword())
+                .hasSocialLogin(r.getHasSocialLogin())
                 .build();
     }
 }
