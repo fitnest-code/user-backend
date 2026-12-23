@@ -39,7 +39,9 @@ public class UserEventListener {
                     
                     recentSearchRepository.deleteByUserId(userId);
                     userLocationRepository.deleteById(userId);
+                    // An Apple/Google account merged into a phone account hands its photo over, so it may still be in use.
                     userProfileRepository.findById(userId)
+                            .filter(profile -> !userProfileRepository.existsByProfileImageUrlAndUserIdNot(profile.getProfileImageUrl(), userId))
                             .ifPresent(profile -> fileStorageService.deleteFile(profile.getProfileImageUrl()));
                     userProfileRepository.deleteById(userId);
                     

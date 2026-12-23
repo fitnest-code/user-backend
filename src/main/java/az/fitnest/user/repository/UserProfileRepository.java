@@ -14,6 +14,7 @@ import java.util.Optional;
 @Repository
 public interface UserProfileRepository extends JpaRepository<UserProfile, Long> {
     Optional<UserProfile> findByEmail(String email);
+    boolean existsByProfileImageUrlAndUserIdNot(String profileImageUrl, Long userId);
     Page<UserProfile> findAllByUserIdIn(List<Long> userIds, Pageable pageable);
 
     // NOTE: For best performance, ensure there are indexes on firstName, lastName, and email columns.
