@@ -13,7 +13,8 @@ import java.util.Optional;
 
 @Repository
 public interface UserProfileRepository extends JpaRepository<UserProfile, Long> {
-    Optional<UserProfile> findByEmail(String email);
+    /** Oldest first: a second profile with the same e-mail is a leftover of a login that failed midway. */
+    Optional<UserProfile> findFirstByEmailIgnoreCaseOrderByUserId(String email);
     boolean existsByProfileImageUrlAndUserIdNot(String profileImageUrl, Long userId);
     Page<UserProfile> findAllByUserIdIn(List<Long> userIds, Pageable pageable);
 

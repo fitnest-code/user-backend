@@ -11,6 +11,7 @@ import io.grpc.stub.StreamObserver;
 import net.devh.boot.grpc.server.service.GrpcService;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 import org.springframework.stereotype.Service;
 
@@ -79,7 +80,7 @@ public class UserProfileServiceImpl extends UserProfileServiceGrpc.UserProfileSe
 
     @Override
     public void getUserByEmail(UserByEmailRequest request, StreamObserver<UserProfileDetailsResponse> responseObserver) {
-        UserProfile profile = userProfileRepository.findByEmail(request.getEmail()).orElse(null);
+        UserProfile profile = userProfileRepository.findFirstByEmailIgnoreCaseOrderByUserId(request.getEmail().trim()).orElse(null);
         if (profile == null) {
             responseObserver.onError(Status.NOT_FOUND.withDescription("User not found by email: " + request.getEmail()).asRuntimeException());
             return;
@@ -111,7 +112,7 @@ public class UserProfileServiceImpl extends UserProfileServiceGrpc.UserProfileSe
             profile.setLastName(request.getLastName());
         }
         if (request.getEmail() != null && !request.getEmail().isEmpty()) {
-            profile.setEmail(request.getEmail());
+            profile.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
         }
 
         userProfileRepository.save(profile);
