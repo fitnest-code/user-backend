@@ -15,7 +15,8 @@ public class CachedIdentityGrpcClient {
 
     private final IdentityGrpcClient identityGrpcClient;
 
-    @Cacheable(cacheNames = "identity_users", key = "#userId", sync = true)
+    // A null mobile is the fallback below (a real answer has at least ""): never keep it. "unless" excludes sync.
+    @Cacheable(cacheNames = "identity_users", key = "#userId", unless = "#result.mobile() == null")
     public IdentityUserResponse getUserById(Long userId) {
         try {
             UserResponse raw = identityGrpcClient.getUserById(userId);

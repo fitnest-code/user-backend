@@ -92,7 +92,8 @@ public class UserProfileServiceImpl implements UserProfileService {
                 .build();
     }
 
-    @Cacheable(cacheNames = "user_me", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()", sync = true)
+    // Not kept when identity did not answer (null mobile), see CachedIdentityGrpcClient.
+    @Cacheable(cacheNames = "user_me", key = "T(az.fitnest.user.util.UserContext).getCurrentUserId()", unless = "#result.mobile() == null")
     @Override
     public UserProfileResponse getUserMe() {
         Long userId = UserContext.getCurrentUserId();
