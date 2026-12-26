@@ -1,22 +1,15 @@
 package az.fitnest.user.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-
-import java.io.IOException;
+import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Map;
 
 /**
- * Success → serialize bare {@code data} (mobile decodes root {@code user_id}/{@code first_name}).
- * Error → {@code {"error":…}}.
- * Explicit serializer (not {@code @JsonValue} on the record) — Jackson record handling ignored
- * {@code @JsonValue} and briefly shipped wrapped {@code {data,error}} which emptied iOS profiles.
+ * Success → bare {@code data}; error → {@code {"error":…}}. The apps read the fields at the root.
+ * {@code @JsonValue} and not a databind serializer: Spring Boot 4 writes JSON with Jackson 3, which
+ * ignores Jackson 2's {@code @JsonSerialize} and sent {@code {"data":…}}.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonSerialize(using = ApiResponse.Serializer.class)
 public record ApiResponse<T>(
     T data,
     ApiError error
@@ -29,23 +22,11 @@ public record ApiResponse<T>(
         return new ApiResponse<>(null, apiError);
     }
 
-    public static final class Serializer extends JsonSerializer<ApiResponse<?>> {
-        @Override
-        public void serialize(ApiResponse<?> value, JsonGenerator gen, SerializerProvider serializers)
-                throws IOException {
-            if (value == null) {
-                gen.writeNull();
-                return;
-            }
-            if (value.error() != null) {
-                gen.writeObject(Map.of("error", value.error()));
-                return;
-            }
-            if (value.data() == null) {
-                gen.writeObject(Map.of());
-                return;
-            }
-            gen.writeObject(value.data());
+    @JsonValue
+    public Object asJson() {
+        if (error != null) {
+            return Map.of("error", error);
         }
+        return data != null ? data : Map.of();
     }
 }

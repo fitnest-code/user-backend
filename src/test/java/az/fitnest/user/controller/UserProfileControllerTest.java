@@ -1,5 +1,6 @@
 package az.fitnest.user.controller;
 
+import az.fitnest.user.dto.response.SetupResponse;
 import az.fitnest.user.dto.response.UserProfileResponse;
 import az.fitnest.user.service.UserProfileService;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,5 +50,15 @@ public class UserProfileControllerTest {
                 .andExpect(jsonPath("$.user_id").value(43))
                 .andExpect(jsonPath("$.first_name").value("John"))
                 .andExpect(jsonPath("$.last_name").value("Doe"));
+    }
+
+    @Test
+    void wrappedAnswersReachTheAppsWithoutTheWrapper() throws Exception {
+        when(userProfileService.getSetupStatus()).thenReturn(new SetupResponse(true));
+
+        mockMvc.perform(get("/api/v1/me/setup"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setup_required").value(true))
+                .andExpect(jsonPath("$.data").doesNotExist());
     }
 }

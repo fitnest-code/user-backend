@@ -189,7 +189,6 @@ public class UserProfileServiceImpl implements UserProfileService {
     @Transactional
     @Override
     public void updateBody(UpdateBodyRequest request) {
-        checkSetupNotRequired();
         Long userId = UserContext.getCurrentUserId();
         UserProfile profile = getOrCreateProfile(userId);
         boolean dirty = false;
@@ -297,7 +296,6 @@ public class UserProfileServiceImpl implements UserProfileService {
     @Transactional
     @Override
     public void updateGoal(UpdateGoalsRequest request) {
-        checkSetupNotRequired();
         Long userId = UserContext.getCurrentUserId();
 
         goalReferenceRepository.findById(request.goalCode())
@@ -582,14 +580,6 @@ public class UserProfileServiceImpl implements UserProfileService {
     private void validateImage(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("error.file_required");
-        }
-    }
-
-    private void checkSetupNotRequired() {
-        Long userId = UserContext.getCurrentUserId();
-        IdentityUserResponse identityUser = cachedIdentityClient.getUserById(userId);
-        if (Boolean.TRUE.equals(identityUser.setupRequired())) {
-            throw new BadRequestException("error.setup_not_finished");
         }
     }
 
